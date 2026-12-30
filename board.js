@@ -14,7 +14,7 @@ function upgrade(){
  for(const src of ['three.min.js','architecture.js?v=bay4','models.js?v=bay4']){
   const js=document.createElement('script');js.async=false;js.src=src;document.head.appendChild(js)
  }
- base.src='island.webp';
+ base.src='island.webp?v=ring1';
  base.decode().then(()=>{surface=base}).catch(()=>{if(base.complete&&base.naturalWidth)surface=base})
 }
 const coords=tiles.map(t=>[(t.x-t.z)*Math.SQRT1_2,(t.x+t.z)*Math.SQRT1_2*.625-.16]);
@@ -23,7 +23,7 @@ let tokens=[],parcels=[],yaw=0,signs=[];
 let W,H,u=1,cx=0,cy=0,zoom=1.36,drag,game,me,x=0,y=0,dx=0,dy=0,move,showPaths=0,mark=-1,was=0,manual=false;
 const xy=i=>[(coords[i][0]-x)*u+cx,(coords[i][1]-y)*u+cy];
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)),lerp=(a,b,k)=>a+(b-a)*k;
-const point=(a,b)=>{dx=clamp(a,-16,16);dy=clamp(b,-10,10)};
+const point=(a,b)=>{dx=clamp(a,-8,8);dy=clamp(b,-5,5)};
 function layout(){
  // Both renderers work in CSS pixels. Only resize the backing store on viewport/DPR changes.
  W=cv.clientWidth;H=cv.clientHeight;
@@ -33,14 +33,14 @@ function layout(){
  c.setTransform(w/W,0,0,h/H,0,0);
  let small=W<800||W/H<1.12;
  cx=small?W*.5:W*.553;cy=small?H*.54:H*.502;
- u=Math.max(zoom===0?Math.min((small?W*.99:W*.84)/35,(small?H*.64:H*.78)/22):Math.min(Math.max(61,W/13.2),Math.max(62,H/7.65))*zoom,7);
+ u=Math.max(zoom===0?Math.min((small?W*.99:W*.84)/18,(small?H*.64:H*.73)/12):Math.min(Math.max(61,W/13.2),Math.max(62,H/7.65))*zoom,7);
 }
 function focus(i){manual=false;mark=-1;if(!zoom){zoom=1.36;layout()}point(...coords[i])}
 // Keep the touched world point fixed while the camera zooms.
 function magnify(k,srcX,srcY,dstX=srcX,dstY=srcY){
  const a=x+(srcX-cx)/u,b=y+(srcY-cy)/u;
  const normal=Math.min(Math.max(61,W/13.2),Math.max(62,H/7.65));
- zoom=clamp(u*k/normal,Math.min(.42,Math.min(W/35,H/22)/normal),2.1);
+ zoom=clamp(u*k/normal,Math.min(.42,Math.min(W/18,H/12)/normal),2.1);
  layout();manual=true;point(a-(dstX-cx)/u,b-(dstY-cy)/u);x=dx;y=dy
 }
 function scale(k){
@@ -144,7 +144,38 @@ function tile(t,i){
   poly([[dist+u*.055,0],[dist-u*.035,-.054*u],[dist-u*.035,.054*u]],occupied?tint:color);c.restore()
  }
  }
+ if(plot.sign&&plot.until<=game.tick){
+  const w=clamp(.46*u,17,64),h=w*.45;
+  round(X-w/2,Y-.235*u-h*.57,w,h,3,'#f94642');
+  text('截停',X,Y-.235*u,h*.81,'white')
+ }
  if(game.blocks.includes(i)){round(X-.34*u,Y-.12*u,.68*u,.17*u,.05*u,'#e33c20');text('路障',X,Y-.045*u,.14*u,'#fff')}
+}
+// The chest uses the same world projection as the road and players.
+function treasure(t){
+ const i=City.target(game);if(i<0)return;
+ let [a,b]=xy(i),held=game.chest.holder;
+ if(move?.id===held&&move.progress<move.ids.length-1)return;
+ const r=clamp(u*.205,9,28),y=b-(held?u*1.17:.23*u)-3*Math.sin(t*4);
+ c.save();
+ c.translate(a,b);c.scale(1,.57);
+ for(let j=0;j<2;j++){
+  let q=(t*1.08+j*.5)%1;
+  c.globalAlpha=1-q;c.beginPath();c.arc(0,0,(1+q*1.45)*r,0,Math.PI*2);c.lineWidth=3;c.strokeStyle='#ffe831';c.stroke()
+ }
+ c.restore();c.save();c.translate(a,y);c.scale(r,r);
+ c.shadowColor='#ffbe12';c.shadowBlur=10;
+ round(-1,-.78,2,1.53,.24,'#74311d');c.shadowBlur=0;
+ round(-.89,-.68,1.78,1.29,.18,'#ffa110');
+ round(-.78,-.53,1.56,1.02,.12,'#db4532');
+ for(const d of [-.61,.45])round(d,-.65,.16,1.22,.055,'#ffe375');
+ round(-.94,-.16,1.88,.22,.04,'#75341e');round(-.92,-.22,1.84,.15,.04,'#ffdb36');
+ round(-.25,-.25,.5,.54,.06,'#fffd84');disk(0,0,.1,'#612a23');
+ for(let j=0;j<3;j++){
+  const x=[-1.16,.92,.44][j],h=[-.4,-.82,-1.24][j],w=.18+.1*Math.sin(t*6+j*2);
+  poly([[x,h-w*1.45],[x+w*.32,h-w*.29],[x+w,h],[x+w*.27,h+w*.3],[x,h+w*1.45],[x-w*.29,h+w*.28],[x-w,h],[x-w*.3,h-w*.3]],'#fffbc7')
+ }
+ c.restore()
 }
 function token(p,i,X,Y,active,t,count){
  let R=Math.max(zoom?.19*u:7,7)*(active?1.26:1);
@@ -154,7 +185,7 @@ function token(p,i,X,Y,active,t,count){
  let clr=palette[p.avatar];c.save();c.translate(X,Y);
  c.fillStyle='#18294b61';c.beginPath();c.ellipse(0,0,size*.73,size*.25,0,0,Math.PI*2);c.fill();
  c.lineWidth=active?4:2;c.strokeStyle=clr;c.stroke();
- if(active){let top=-size*(p.avatar===5?2.17:2.02)-5+Math.sin(t*4)*4;
+ if(active&&game.chest?.holder!==p.id){let top=-size*(p.avatar===5?2.17:2.02)-5+Math.sin(t*4)*4;
  poly([[-9,top-11],[9,top-11],[0,top+2]],'#994619');
  poly([[-9,top-14],[9,top-14],[0,top-1]],'#ffe137')}
  c.restore();tokens.push([p.avatar,X,Y,size,walk?yaw:(i%2?-.285:.29),walk?move.progress:0]);return
@@ -184,20 +215,32 @@ function render(now){
  x=lerp(x,stay?held[0]:dx,1-Math.exp(-dt*9));y=lerp(y,stay?held[1]:dy,1-Math.exp(-dt*9));
  c.clearRect(0,0,W,H);
  if(!upgrading&&(fast.complete||now>1600)){upgrading=true;requestAnimationFrame(upgrade)}
- if(!surface||(20+ x)*u<cx||(20-x)*u<W-cx||(13+y)*u<cy||(13-y)*u<H-cy)for(let i=0;i<180;i++){
+ if(!surface||(13+x)*u<cx||(13-x)*u<W-cx||(9+y)*u<cy||(9-y)*u<H-cy)for(let i=0;i<180;i++){
   let a=((i*337.7+t*5)%W),b=(i*97.1%H);
   round(a,b,9+Math.sin(t+i)*6,2,1,'#ecffff50');
  }
  if(surface){
-  // Clip in source space before resampling the 5120 x 3328 image.
-  const left=cx-(20+x)*u,top=cy-(13+y)*u;
-  const a=Math.max(0,left),b=Math.max(0,top),w=Math.min(W,left+40*u)-a,h=Math.min(H,top+26*u)-b;
-  const sx=surface.naturalWidth/(40*u),sy=surface.naturalHeight/(26*u);
+  // Clip in source space before resampling the 3328 x 2304 image.
+  const left=cx-(13+x)*u,top=cy-(9+y)*u;
+  const a=Math.max(0,left),b=Math.max(0,top),w=Math.min(W,left+26*u)-a,h=Math.min(H,top+18*u)-b;
+  const sx=surface.naturalWidth/(26*u),sy=surface.naturalHeight/(18*u);
   if(w>0&&h>0)c.drawImage(surface,(a-left)*sx,(b-top)*sy,w*sx,h*sy,a,b,w,h)
  }
  else tiles.forEach(roadBed);
  if(fast.isConnected&&(surface||fast.complete))fast.remove();
  tokens=[];parcels=[];signs=[];tiles.forEach(tile);
+ if(game.running&&game.phase==='roll'&&!move&&u>30){
+  const p=game.players[game.turn],next=City.routes(game,p,1)[0][0];
+  const [ax,ay]=xy(p.pos),[bx,by]=xy(next);
+  const k=.64+.05*Math.sin(t*5);
+  c.save();c.translate(ax+(bx-ax)*k,ay+(by-ay)*k);c.rotate(Math.atan2(by-ay,bx-ax));
+  for(const d of [1,.72]){
+   const r=clamp(.17*u,8,23)*d;
+   poly([[-.73*r,-.78*r],[.12*r,-.78*r],[.89*r,0],[.12*r,.78*r],[-.73*r,.78*r],[0,0]],d===1?'#164877':'#fff769')
+  }
+  c.restore()
+ }
+ treasure(t);
  if(game.phase==='route'&&now>=showPaths){
  game.ways.forEach((path,j)=>{
   let col=['#0576ff','#fa5279','#8b43ec','#0c9d80','#e89c0b'][j%5];

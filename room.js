@@ -269,7 +269,7 @@ const Room = (() => {
       const state=publicView(id);
       if(c.viewer&&c.retired?.())state.retired=true;
       const backup=c.standby&&staged?.c===c?staged.packet:undefined;
-      c.send({type:'state',version:2,warm:true,id,game:c.compact?compact(state):state,backup,remaining:Math.max(0,deadline-Date.now())});
+      c.send({type:'state',boardSize:City.tiles.length,version:2,warm:true,id,game:c.compact?compact(state):state,backup,remaining:Math.max(0,deadline-Date.now())});
   }
   function handle(id,msg){
     const p=game.players.find(p=>p.id===id);
@@ -365,6 +365,7 @@ const Room = (() => {
         c.send({type:'denied',text});setTimeout(()=>c.close(),500);
       }
       const name=clean(msg.name);
+      if(msg.boardSize!==City.tiles.length)return reject('棋盘版本不同，请双方刷新后重新开房');
       if(!['join','watch'].includes(msg.type)||!name||typeof msg.token!=='string'||!/^[A-Z2-9]{32}$/.test(msg.token))return reject('入座资料不完整');
       if(c.joining)return;
       c.joining=true;
@@ -607,6 +608,7 @@ const Room = (() => {
         if(msg.type==='fun'&&live)return hooks.fun?.(msg);
         if(msg.type==='notice'&&live)return hooks.note?.(msg.text);
         if(msg.type!=='state')return;
+        if(msg.boardSize!==City.tiles.length)return fail('棋盘版本不同，请双方刷新后重新开房');
         lastReply=last;missedAt=0;
         expand(msg.game);expand(msg.backup?.state);
         if(live&&!swapping&&msg.game.series===game.series&&msg.game.revision<game.revision)return;
@@ -641,7 +643,7 @@ const Room = (() => {
       c.activate=()=>{
         last=lastTick=Date.now();missedAt=0;
         const reconnect=swapping||rejoining;
-        c.send({type:watch?'watch':'join',name,token,version:2,reconnect,delta:true,
+        c.send({type:watch?'watch':'join',name,token,boardSize:City.tiles.length,version:2,reconnect,delta:true,
           series:reconnect?game?.series:undefined,lastHand:game?.history?.[0]?.hand||0,
           compact:true,migrate:true,standby:true,voice:!!hooks.voiceCapable});
         const check=(resume=false)=>{

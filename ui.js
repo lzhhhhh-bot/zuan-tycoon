@@ -17,7 +17,7 @@ const paths={
  deal:'M1 5h15V1l8 6-8 6V9H1zm22 10H8v-4l-8 6 8 6v-4h15z'
 };
 const ic=n=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="'+paths[n]+'"/></svg>',btn=(a,t,k='',off=false,title='')=>'<button data-a="'+a+'" class="'+k+'" '+(off?'disabled':'')+(title?' title="'+title+'" aria-label="'+title+'"':'')+'>'+t+'</button>',face=p=>'<span class="face" style="background-position:'+(p.avatar%4)*100/3+'% '+Math.floor(p.avatar/4)*50+'%;--col:'+palette[p.avatar]+'"></span>',money=n=>'<span class="money"><i class="coin">¥</i>'+fmt(n)+'</span>',row=(...a)=>'<div class="row">'+a.join('')+'</div>',stat=t=>'<div class="stat">'+t+'</div>',item=(a,b,d='',side='',off=false)=>btn(a,'<div>'+b+'<small>'+d+'</small></div>'+side,'item',off);
-const tiles=City.tiles,loc=i=>{let {x,z}=tiles[i];return Math.abs(x)>8?x<0?'空港区':'工业港':z<0?x<0?'金湾城':'星光湾':x<0?'樱花町':'晴帆港'};
+const tiles=City.tiles,loc=i=>{let {x,z}=tiles[i];return z<0?x<0?'金湾城':'星光湾':x<0?'樱花町':'晴帆港'};
 let g,id,mode,room,deadline,page='',notify,rollTimer,playing=false,sound=true,mic=false,ac,rolling=false,linkStatus='',seats=4,pending='',lastChat=-1;
 const self=()=>g.players.find(p=>p.id===id),turn=()=>g.players[g.turn],actor=()=>City.actor(g),my=()=>g.running&&actor()?.id===id,can=()=>my()&&['roll','land'].includes(g.phase)&&!self().out;
 function tone(...notes){
@@ -35,10 +35,28 @@ function send(a,i,n,more={}){if(!my()||rolling)return;hide();Room.send({type:'mo
 function ring(){
  $('round').innerHTML=g.running?'<strong>第 '+g.round+' 轮 · 物价 '+City.inflation(g)+'%</strong><i></i>'+(my()?'你的回合':safe(actor().name.slice(0,5))+' 行动中')+(deadline?' <b>'+Math.max(0,Math.ceil((deadline-Date.now())/1000))+'s</b>':''):g.phase==='result'?'本局已结束':'好友房 '+room
 }
+const bounty=document.createElement('button');
+bounty.id='bounty';bounty.dataset.a='bounty';$('ticker').after(bounty);
+function chestInfo(){
+ const i=City.target(g),p=g.players.find(q=>q.id===g.chest?.holder),me=self();
+ if(i<0)return {status:'下一轮刷新',i};
+ const d=me?City.distance[me.pos][i]:null;
+ const status=p?(p===me?'守到下回合':safe(p.name)+' 携带'):tiles[i].name+' · 经过即抢';
+ return {status:status+(me&&me!==p?' · '+d+' 格':''),i}
+}
+function showChest(){
+ const {status,i}=chestInfo(),p=self(),slot=p?.hand.indexOf(12);
+ pop('bounty','海湾夺金',stat(i<0?status:'金箱 '+g.chest.prize+' 金 · '+status)+
+ '<p>走过金箱或携带者就能夺箱。守到自己下回合开始，领奖金和一张随机卡，手牌满时只领奖金。每次易主加 200 金，最高 1,600 金。</p>'+
+ '<p>首店自带揽客招牌，下一位经过的对手停车结算。可用停业整顿或冲关快车绕开，免租券只免租金。距离按最短道路计算。</p>'+
+ row(i>=0?btn('find:'+i,'定位金箱','blue'):'',slot>=0&&my()&&g.phase==='roll'&&!g.cardUsed&&City.hookable(g,p)?btn('card:'+slot,'飞爪抢箱','gold'):'',btn('close','返回')))
+}
 function render(){
  const p=self(),solo=mode==='practice';
  $('top').innerHTML=btn('room',ic('friends')+(solo?'好友联机':room+(mode==='guest'?'<i class="signal"></i>':'')),'connect')+btn('chat',ic('chat'),' ',false,'快捷聊天')+btn('audio',ic(sound?'volume':'off'),'',false,'声音')+btn('help',ic('info'),'',false,'玩法与设置');
  ring();
+ bounty.hidden=!g.running;
+ if(g.running)bounty.innerHTML='<i></i><strong>'+(g.chest?g.chest.prize+' 金':'海湾夺金')+'</strong><span>'+chestInfo().status+'</span><b>›</b>';
  $('roster').innerHTML=g.players.map((p,i)=>btn('profile:'+i,face(p)+'<div><b>'+safe(p.name)+(p.id===id?' · 我':p.mic?' · 麦':p.bot?' · 电脑':!p.online?' · 离线':'')+'</b>'+money(p.cash)+'<small>'+(p.out?'已破产':'净资产 '+fmt(City.worth(g,p)))+'</small></div>','seat '+(p===actor()?'turn':''))).join('');
  let seat=$('roster').querySelector('.turn');if(seat)seat.scrollIntoView({block:'nearest',inline:'nearest'});
  $('ticker').innerHTML=ic('chat')+'<span>'+safe(g.log[0]?.text||'点击查看交易记录')+'</span>';
@@ -53,6 +71,12 @@ function show(data,who,type,num,end){
  let old=g;g=data;id=who;mode=type;room=num;deadline=end;
  if(mode!=='practice')Voice.sync(g,id);
  const timing=Board.set(g,id);
+ if(g.running&&old?.running&&g.series===old.series&&old.chest?.holder!==g.chest?.holder){
+  bounty.getAnimations().forEach(a=>a.cancel());
+  if(!matchMedia('(prefers-reduced-motion: reduce)').matches)bounty.animate([{filter:'brightness(1.75)'},{filter:'brightness(1)'}],{duration:660});
+  if(!g.chest&&old.chest?.holder){tone(659,784,988,1319);toast((old.players.find(p=>p.id===old.chest.holder)?.name||'')+' 守住金箱 +'+old.chest.prize+' 金')}
+  else if(g.chest?.holder&&!timing){tone(784,988);toast(g.players.find(p=>p.id===g.chest.holder).name+' 抢到金箱！')}
+ }
  if(g.running&&old?.running&&old.series===g.series&&City.inflation(g)>City.inflation(old)){
   const net=City.allowance(g);
   toast('物价 '+City.inflation(g)+'% · 每轮净收支 '+(net>=0?'+':'')+net+' 金')
@@ -87,7 +111,9 @@ function decision(){
 function choose(){
  pop('route','掷出 '+g.dice.n+' 点 · 选择落点',row(...g.ways.map((path,j)=>{
  let i=path.at(-1),t=tiles[i],o=g.plots[i].owner,r=City.rent(g,i);
- return btn('route:'+j,'<b style="color:'+['#0576ff','#fa5279','#8b43ec','#0c9d80','#e89c0b'][j%5]+'">'+(j+1)+' · '+t.name+'</b><small>'+(o===id?'自家产业':o?'租金 '+r:t.price?'地价 '+City.value(g,i):loc(i))+'</small>')
+ const grab=path.includes(City.target(g)),stopped=!g.rush&&(g.blocks.includes(i)||City.attracts(g,self(),i));
+ const hint=(grab?'夺箱 · ':'')+(stopped?'截停 · ':'');
+ return btn('route:'+j,'<b style="color:'+['#0576ff','#fa5279','#8b43ec','#0c9d80','#e89c0b'][j%5]+'">'+(j+1)+' · '+t.name+'</b><small>'+hint+(o===id?'自家产业':o?(self().shield&&r?'免租':'租金 '+r):t.price?'地价 '+City.value(g,i):loc(i))+'</small>',grab?'loot':'')
  })))
 }
 function land(){
@@ -96,6 +122,7 @@ function land(){
  if(t.name==='商店'&&!g.shopped)extra=btn('shop',City.cost(g,350)+' 金选一张卡','blue',p.hand.length>=5||p.cash<City.cost(g,350));
  if(t.name==='地铁'&&!g.ridden)extra=tiles.map((a,j)=>a.name==='地铁'&&j!==i?item('metro:'+j,loc(j)+'站','换乘 · '+City.cost(g,250)+' 金','',p.cash<City.cost(g,250)):'').join('');
  pop('land',loc(i)+' · '+t.name+(t.big?' ★':''),'<p>'+safe(g.event)+'</p>'+stat('现金 <strong>'+fmt(p.cash)+'</strong>'+(t.price?'　'+(o?'当前租金 '+City.rent(g,i):'地价 '+cost):''))+
+ (t.price&&!p.opened&&o!==id?'<p class="launch">首店赠揽客招牌，下一名路过的对手必须停下结算。</p>':'')+
  (t.price?'<p>'+City.sectors[t.sector]+'业 · '+(t.big?'大型产业，扩建增加更多租金。':'同业连锁和股价都会影响租金。')+(o&&o!==id?'强购价为地块估值的 165%，原业主收款。':'')+'</p>':'')+extra+
  row(btn('end','结束回合'),cost?btn('buy',name+' '+fmt(cost),'gold',p.cash<cost||p.out):'')+(p.cash<cost&&!p.out?row(btn('estate','管理资产'),btn('stock','股票变现')):''))
 }
@@ -110,18 +137,28 @@ function quote(i){
 }
 function cards(shop=false){
  let p=self();
- pop(shop?'shop':'cards',shop?'卡牌商店':'手牌 · '+p.hand.length+' / 5','<p>'+(shop?'每次进店可购买一张，价格 '+City.cost(g,350)+' 金。':'掷骰前可用一张卡，隔三轮补一张。'+(p.shield?'免租券生效中。':''))+'</p>'+
+ pop(shop?'shop':'cards',shop?'卡牌商店':'手牌 · '+p.hand.length+' / 5','<p>'+(shop?'每次进店可购买一张，价格 '+City.cost(g,350)+' 金。':'掷骰前可用一张卡，每两轮补一张。'+(p.shield?'免租券生效中。':''))+'</p>'+
  (shop?City.cards.map((_,k)=>k):p.hand).map((k,j)=>item((shop?'paycard':'card')+':'+j,City.cards[k][0],City.cards[k][1],shop?City.cost(g,350):'使用',!shop&&(!my()||g.cardUsed||g.phase!=='roll'))).join('')+row(btn(shop?'land':'close','返回')))
 }
 function use(slot){
  let k=self().hand[slot],name=City.cards[k][0],s='';
  let b=(i,v)=>btn('use:'+slot+':'+i,v);
- if(k===0)s=row(...[1,2,3,4,5,6].map(i=>b(i,i)));
+ if(k===0)s='<div class="dice-options">'+[1,2,3,4,5,6].map(n=>{
+  const path=City.routes(g,self(),n)[0],i=path.at(-1),o=g.plots[i].owner;
+  const gain=path.includes(City.target(g));
+  const hint=o===id?'自家':o?(self().shield?'免租':'租 '+City.rent(g,i)):tiles[i].price?'地价 '+City.value(g,i):loc(i);
+  return btn('use:'+slot+':'+n,'<b>'+n+' 点 · '+tiles[i].name+'</b><small>'+(gain?'夺箱 · ':'')+(path.length<n?'截停 · ':'')+hint+'</small>',gain?'gold':'')
+ }).join('')+'</div>';
  if([2,3,5].includes(k))s=row(...City.stocks.map((v,i)=>b(i,v)));
  if([4,7].includes(k))s=row(...g.plots.map((t,i)=>t.owner&&(k===4?t.owner!==id:t.owner===id&&t.level<3)?b(i,tiles[i].name):'').filter(Boolean));
+ if(k===10)s=row(...g.plots.map((t,i)=>t.owner===id&&!t.sign&&t.until<=g.tick?b(i,tiles[i].name):'').filter(Boolean));
+ if(k===11)s=b(0,'冲过截停点');
+ if(k===12){
+  if(!City.hookable(g,self()))return toast('金箱须在 3 格内且不在你手里');
+  s=b(0,'勾走 '+g.chest.prize+' 金的金箱')
+ }
  if(k===6)s=row(...g.players.map((p,i)=>p.id!==id&&p.hand.length&&!p.out?b(i,safe(p.name)):'').filter(Boolean));
  if(k===8){hide();pending=slot;toast('点棋盘上的地块放路障，点手牌取消');return}
- if(k===9&&self().prev==null){toast('先移动一次才能掉头');return}
  if(k===9||k===1){if(k===1&&self().shield)return toast('免租券已生效');return send('card',0,0,{slot})}
  pop('use',name,'<p>'+City.cards[k][1]+'</p>'+(s.includes('button')?s:'暂无可用目标')+row(btn('cards','返回手牌')))
 }
@@ -137,7 +174,7 @@ function tile(i,level){
  const desc={'起点':'经过或停留可领取 1300 金。','机会':'随机获得一张卡，满手牌则获得 500 金。','金库':'领取 950 金。','交易所':'获得 550 金，并增加两次股票交易。','风云':'发生随机市场或个人事件。','银行':'分红 500，有贷款时再减免 500 本金。','医院':'体检花费 '+City.cost(g,350)+'，获得免租保障。','商店':'花 '+City.cost(g,350)+' 金买一张指定卡。','嘉年华':'抽卡并获得 400 金。','地铁':'花 '+City.cost(g,250)+' 金自由换乘其他站点。'};
  level??=pl.level;
  const preview=Models&&t.price?'<div id="portrait" data-lot="'+i+'" data-level="'+level+'" data-color="'+(p?palette[p.avatar]:City.colors[t.sector])+'"><small>拖动旋转 · 外观预览</small></div>'+row(...['开业','扩建','旗舰','地标'].map((name,j)=>btn('model:'+i+':'+j,name,j===level?'blue':''))):'';
- pop('tile',loc(i)+' · '+t.name, t.price?preview+stat('估值 '+City.value(g,i)+'　租金 '+City.rent(g,i))+'<p>业主 · '+safe(p?.name||'待售')+'　行业 · '+City.sectors[t.sector]+(t.big?'　大型地块':'')+'</p>'+row(p?.id===id?btn('sell:'+i,'变卖 '+Math.round(City.value(g,i)*.75),'danger',!can()):p?btn('offer:'+i,'私下出价','blue',!my()||g.phase!=='roll'||g.negotiated):'',btn('find:'+i,'定位地块'),my()&&g.phase==='land'&&self().pos===i?btn('land','返回结算','blue'):''):'<p>'+desc[t.name]+'</p>')
+ pop('tile',loc(i)+' · '+t.name, t.price?preview+(pl.sign?'<p class="launch">揽客招牌 · 营业时截停下一位对手</p>':'')+stat('估值 '+City.value(g,i)+'　租金 '+City.rent(g,i))+'<p>业主 · '+safe(p?.name||'待售')+'　行业 · '+City.sectors[t.sector]+(t.big?'　大型地块':'')+'</p>'+row(p?.id===id?btn('sell:'+i,'变卖 '+Math.round(City.value(g,i)*.75),'danger',!can()):p?btn('offer:'+i,'私下出价','blue',!my()||g.phase!=='roll'||g.negotiated):'',btn('find:'+i,'定位地块'),my()&&g.phase==='land'&&self().pos===i?btn('land','返回结算','blue'):''):'<p>'+desc[t.name]+'</p>')
 }
 window.selectTile=(i,j)=>{
  if(rolling)return;
@@ -168,7 +205,7 @@ function speeds(){
   '<h3>从打开页面算起</h3>'+time('地图背景',at('art'),'简化棋盘')+time('3D 棋子',at('model'),'头像棋子')+time('高清地图',at('hd'),'未显示')+
   '<p>各项可同时加载。只统计本次页面，数据不上传。</p>'+row(btn('help','返回帮助'),btn('speeds','刷新','blue')))
 }
-function help(){pop('help','祖安大富翁','<p>每人 6,500 金。不限轮数。付不起时自动卖股、折价卖地，仍不足就破产。最后一位未破产的玩家获胜。</p><p>每过 5 轮，物价指数增加 10 个百分点，地价、扩建、租金和各类消费随之上涨。每轮津贴 380 金，生活费从 0 起每 5 轮增加 200 金，超出津贴的部分从现金扣除。经过起点另得 1,300。</p><p>掷骰前可用卡牌、交易股票或发起谈判。路口按编号选路线，抵达后买地、扩建或高价强购。同业连锁可提高租金，带星号的大型产业扩建更赚钱。</p><p>拖动地图查看街区，滚轮或双指缩放。右侧地图键查看全图，准星键跟随当前玩家，点任一格查看规则。</p>'+row(btn('rank','排行'),btn('history','快讯'),btn('room','好友房','blue'))+row(btn('speeds','加载耗时'))+row(mode==='practice'?btn('setup','新建单人局'):btn('exit','退出房间','danger'),btn('close','继续','blue')))}
+function help(){pop('help','祖安大富翁',row(btn('bounty','海湾夺金 · 玩法','gold'))+'<p>每人 6,500 金。不限轮数。付不起时自动卖股、折价卖地，仍不足就破产。最后一位未破产的玩家获胜。</p><p>每过 5 轮，物价指数增加 10 个百分点，地价、扩建、租金和各类消费随之上涨。每轮津贴 380 金，生活费从 0 起每 5 轮增加 200 金，超出津贴的部分从现金扣除。经过起点另得 1,300。</p><p>掷骰前可用卡牌、交易股票或发起谈判。沿 50 格环路同向出发，转向卡可以掉头。抵达后买地、扩建或高价强购。同业连锁可提高租金，带星号的大型产业扩建更赚钱。</p><p>拖动地图查看街区，滚轮或双指缩放。右侧地图键查看全图，准星键跟随当前玩家，点任一格查看规则。</p>'+row(btn('rank','排行'),btn('history','快讯'),btn('room','好友房','blue'))+row(btn('speeds','加载耗时'))+row(mode==='practice'?btn('setup','新建单人局'):btn('exit','退出房间','danger'),btn('close','继续','blue')))}
 function options(){
  return '<div class="row"><select id="seats" aria-label="席位">'+[4,5,6,7,8,9,10].map(n=>'<option value="'+n+'" '+(n===seats?'selected':'')+'>'+n+' 人桌</option>').join('')+'</select><span>破产淘汰制</span></div>'
 }
@@ -245,7 +282,7 @@ function act(code){
  let url=location.href.split('#')[0]+'#'+room;
  if(navigator.clipboard)navigator.clipboard.writeText(url).then(()=>toast('已复制邀请链接'),()=>toast('房间号 '+room));else toast('房间号 '+room);return
  }
- const fn={speeds,trade,stock:stocks,estate:()=>profile(g.players.indexOf(self())),land,history:historyPanel,help,rank,room:roomMenu,exit,solo,shop:()=>cards(true),cards:()=>{pending='';cards()}};
+ const fn={bounty:showChest,speeds,trade,stock:stocks,estate:()=>profile(g.players.indexOf(self())),land,history:historyPanel,help,rank,room:roomMenu,exit,solo,shop:()=>cards(true),cards:()=>{pending='';cards()}};
  fn[a]?.()
 }
 document.addEventListener('click',e=>{let el=e.target.closest('button[data-a]');if(el&&!el.disabled)act(el.dataset.a);else if(e.target===$('cover')&&$('panel').querySelector('.x'))act('close')});
