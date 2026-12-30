@@ -2,7 +2,21 @@
 const palette=['#167aff','#fe4b79','#09b882','#9d46ee','#fd8228','#0bc2e3','#bd3c38','#518836','#b36340','#445bb3'];
 const Board=(()=>{
 const cv=document.getElementById('board'),c=cv.getContext('2d'),base=new Image(),faces=new Image(),tiles=City.tiles;
-base.src='island.webp';faces.src='people.webp?v=bay2';
+const fast=document.getElementById('firstMap');
+let surface=fast.complete&&fast.naturalWidth?fast:null;
+fast.onload=()=>{surface??=fast};
+base.decoding='async';base.fetchPriority='low';
+
+faces.src='people.webp?v=bay2';
+// Keep all large assets out of the first interactive frame.
+let upgrading=false;
+function upgrade(){
+ for(const src of ['three.min.js','architecture.js?v=bay4','models.js?v=bay4']){
+  const js=document.createElement('script');js.async=false;js.src=src;document.head.appendChild(js)
+ }
+ base.src='island.webp';
+ base.decode().then(()=>{surface=base}).catch(()=>{if(base.naturalWidth)surface=base})
+}
 const coords=tiles.map(t=>[(t.x-t.z)*Math.SQRT1_2,(t.x+t.z)*Math.SQRT1_2*.625-.16]);
 let tokens=[],parcels=[],yaw=0,signs=[];
  let defer=0,held,routeZoom,nowZoom;
@@ -11,17 +25,38 @@ const xy=i=>[(coords[i][0]-x)*u+cx,(coords[i][1]-y)*u+cy];
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)),lerp=(a,b,k)=>a+(b-a)*k;
 const point=(a,b)=>{dx=clamp(a,-16,16);dy=clamp(b,-10,10)};
 function layout(){
- W=innerWidth;H=innerHeight;let r=Math.min(2,devicePixelRatio||1);cv.width=W*r;cv.height=H*r;c.setTransform(r,0,0,r,0,0);
+ // Both renderers work in CSS pixels. Only resize the backing store on viewport/DPR changes.
+ W=cv.clientWidth;H=cv.clientHeight;
+ const r=Math.min(2,devicePixelRatio||1),w=Math.round(W*r),h=Math.round(H*r);
+ if(cv.width!==w)cv.width=w;
+ if(cv.height!==h)cv.height=h;
+ c.setTransform(w/W,0,0,h/H,0,0);
  let small=W<800||W/H<1.12;
  cx=small?W*.5:W*.553;cy=small?H*.54:H*.502;
  u=Math.max(zoom===0?Math.min((small?W*.99:W*.84)/35,(small?H*.64:H*.78)/22):Math.min(Math.max(61,W/13.2),Math.max(62,H/7.65))*zoom,7);
 }
 function focus(i){manual=false;mark=-1;if(!zoom){zoom=1.36;layout()}point(...coords[i])}
+// Keep the touched world point fixed while the camera zooms.
+function magnify(k,srcX,srcY,dstX=srcX,dstY=srcY){
+ const a=x+(srcX-cx)/u,b=y+(srcY-cy)/u;
+ const normal=Math.min(Math.max(61,W/13.2),Math.max(62,H/7.65));
+ zoom=clamp(u*k/normal,Math.min(.42,Math.min(W/35,H/22)/normal),2.1);
+ layout();manual=true;point(a-(dstX-cx)/u,b-(dstY-cy)/u);x=dx;y=dy
+}
 function scale(k){
  if(k===0){zoom=0;manual=true;point(0,0)}
  else if(k===2){zoom=1.36;focus(game.players[game.turn]?.pos??0)}
- else {zoom=clamp((zoom||.37)*k,.42,2.1)}
+ else return magnify(k,cx,cy)
  layout()
+}
+// Each foot anchor must stay inside |x| + |y|/.625 < .63, also on a full table.
+function seatOffset(count,index){
+ if(count<=1)return [0,0];
+ const rows=count<=3?[count]:count===4?[1,3]:count<=6?[count-3,3]:count<=9?[3,count-6,3]:[3,4,3];
+ let row=0;
+ while(index>=rows[row])index-=rows[row++];
+ const n=rows[row],pitch=rows.length===1?.373:rows.length===2?.324:row===1?.242:.195;
+ return [(index-(n-1)/2)*pitch,rows.length===1?0:rows.length===2?[-.147,.074][row]:(row-1)*.184]
 }
 function set(g,id){
  me=id;let d=g.dice;
@@ -37,8 +72,8 @@ function set(g,id){
  if(rolled)showPaths=performance.now()+(timing?.roll||0);
  if(timing&&d.path.length){
   const count=game.players.filter(p=>!p.out&&p.pos===d.from).length;
-  move={ids:[d.from,...d.path],start:performance.now()+timing.roll,id:d.id,step:timing.step,
-   ox:((count-1)%4-(Math.min(count,4)-1)/2)*.44,oy:Math.floor((count-1)/4)*.35+.113};manual=false;
+  const [ox,oy]=seatOffset(count,count-1);
+  move={ids:[d.from,...d.path],start:performance.now()+timing.roll,id:d.id,step:timing.step,ox,oy};manual=false;
  }
  if(!same||g.phase!=='land')move=null;
  if(!game||g.turn!==game.turn||g.round!==game.round||!g.dice){if(zoom)focus(g.players[g.turn]?.pos??0);move=null}
@@ -47,6 +82,7 @@ function set(g,id){
   let far=Math.max(...extent.map(([a,b])=>Math.max(Math.abs(a-dx)*u/(W*.42),Math.abs(b-dy)*u/(H*.295))));
   if(far>1){nowZoom=zoom;zoom/=far;routeZoom=true;layout()}
  }
+ if(!game){x=dx;y=dy}
  game=g;return timing
 }
 function round(x,y,w,h,r,col){c.fillStyle=col;c.beginPath();c.roundRect(x,y,w,h,r);c.fill()}
@@ -66,6 +102,15 @@ function house(X,Y,col,level,sector){
  poly([[-.33,-.13-h],[-.12,-.35-h],[.34,-.16-h],[.04,-h]],City.colors[sector]);
  poly([[-.12,-.35-h],[.138,-.44-h],[.34,-.16-h]],'#ffe594');round(-.23,-.112,.43,.08,.015,col);
  if(u>36)text(City.sectors[sector][0],0,-h-.164,.22,'white','#244477');c.restore()
+}
+// Draw a playable road even if the background request stalls or fails.
+function roadBed(t,i){
+ const [X,Y]=xy(i);if(X<-u||Y<-u||X>W+u||Y>H+u)return;
+ c.save();c.translate(X,Y);c.scale(u,u*.625);c.rotate(Math.PI*.25);
+ round(-.49,-.49,.98,.98,.09,'#4d486f');
+ round(-.47,-.47,.94,.94,.08,t.sector<0?'#129587':'#918bb2');
+ if(t.sector>=0)round(-.13,-.07,.26,.14,.02,'#fff8df');
+ c.restore()
 }
 function tile(t,i){
  let [X,Y]=xy(i);if(X<-3*u||Y<-3*u||X>W+3*u||Y>H+3*u)return;
@@ -90,7 +135,7 @@ function tile(t,i){
   round(-w/2,-.509*u,w,.395*u,.045*u,'#815630');
   round(-w/2+.012*u,-.505*u,w-.024*u,.361*u,.037*u,'#fff5d9');
   round(-w*.47,-.493*u,w*.94,.05*u,.022*u,color);
-  text(t.name,0,-.356*u,.134*u,'#543b2b');text('¥'+t.price,0,-.218*u,.107*u,'#8f532a');
+  text(t.name,0,-.356*u,.134*u,'#543b2b');text('¥'+City.value(game,i),0,-.218*u,.107*u,'#8f532a');
   if(t.big)text('★',-.25*u,-.46*u,.156*u,'#ffb800','#fff');
   c.restore();signs.push([A,D-.3*u,i])
  }else disk(A,D,.093*u,color);
@@ -101,11 +146,11 @@ function tile(t,i){
  }
  if(game.blocks.includes(i)){round(X-.34*u,Y-.12*u,.68*u,.17*u,.05*u,'#e33c20');text('路障',X,Y-.045*u,.14*u,'#fff')}
 }
-function token(p,i,X,Y,active,t){
+function token(p,i,X,Y,active,t,count){
  let R=Math.max(zoom?.19*u:7,7)*(active?1.26:1);
  if(Models&&u>32){
  let size=u*(active?.49:.422),walk=move?.id===p.id&&move.progress>0;
- if(!walk&&(move?.id===p.id?move.ox!==0:game.players.filter(q=>!q.out&&q.pos===p.pos).length>1))size*=.83;
+ if(!walk&&count>1)size*=count>6?.48:count>4?.61:count>2?.72:.84;
  let clr=palette[p.avatar];c.save();c.translate(X,Y);
  c.fillStyle='#18294b61';c.beginPath();c.ellipse(0,0,size*.73,size*.25,0,0,Math.PI*2);c.fill();
  c.lineWidth=active?4:2;c.strokeStyle=clr;c.stroke();
@@ -114,13 +159,13 @@ function token(p,i,X,Y,active,t){
  poly([[-9,top-14],[9,top-14],[0,top-1]],'#ffe137')}
  c.restore();tokens.push([p.avatar,X,Y,size,walk?yaw:(i%2?-.285:.29),walk?move.progress:0]);return
  }
- if(active)Y-=Math.sin(t*4)*.028*u;
+ if(count>1)R*=count>6?.52:count>3?.66:.81;
  c.save();c.translate(X,Y);c.fillStyle='#0a295146';c.beginPath();c.ellipse(0,0,R*.97,R*.27,0,0,Math.PI*2);c.fill();
  let clr=palette[p.avatar];
  poly([[-R*.6,-R*.82],[0,0],[R*.6,-R*.82]],clr);
  c.translate(0,-R*1.24);disk(0,0,R*1.1,active?'#ffc700':'#fff');disk(0,0,R,clr);
  c.save();c.beginPath();c.arc(0,0,R*.84,0,Math.PI*2);c.clip();
- if(faces.naturalWidth)c.drawImage(faces,p.avatar%4*192,Math.floor(p.avatar/4)*192,192,192,-R*.84,-R*.84,R*1.68,R*1.68);c.restore();
+ if(faces.complete&&faces.naturalWidth)c.drawImage(faces,p.avatar%4*192,Math.floor(p.avatar/4)*192,192,192,-R*.84,-R*.84,R*1.68,R*1.68);c.restore();
  if(active&&zoom&&R>11){let n=p.id===me?'我':p.name.slice(0,5),f=clamp(u*.14,11,16),w=f*(n.length+1.2);round(-w*.5,-R*1.26-f*1.39,w,f*1.35,f*.5,clr);text(n,0,-R*1.26-f*.7,f,'#fff')}
  c.restore()
 }
@@ -138,11 +183,14 @@ function render(now){
  let stay=!manual&&now<defer;
  x=lerp(x,stay?held[0]:dx,1-Math.exp(-dt*9));y=lerp(y,stay?held[1]:dy,1-Math.exp(-dt*9));
  c.clearRect(0,0,W,H);
- for(let i=0;i<180;i++){
+ if(!upgrading&&(fast.complete||now>1600)){upgrading=true;requestAnimationFrame(upgrade)}
+ if(!surface||(20+ x)*u<cx||(20-x)*u<W-cx||(13+y)*u<cy||(13-y)*u<H-cy)for(let i=0;i<180;i++){
   let a=((i*337.7+t*5)%W),b=(i*97.1%H);
   round(a,b,9+Math.sin(t+i)*6,2,1,'#ecffff50');
  }
- if(base.naturalWidth)c.drawImage(base,cx-(20+x)*u,cy-(13+y)*u,u*40,u*26);
+ if(surface)c.drawImage(surface,cx-(20+x)*u,cy-(13+y)*u,u*40,u*26);
+ else tiles.forEach(roadBed);
+ if(fast.isConnected&&(surface||fast.complete))fast.remove();
  tokens=[];parcels=[];signs=[];tiles.forEach(tile);
  if(game.phase==='route'&&now>=showPaths){
  game.ways.forEach((path,j)=>{
@@ -157,7 +205,7 @@ function render(now){
  ids.sort((a,b)=>(a===game.turn)-(b===game.turn));
  ids.forEach((i,k)=>{
   let p=game.players[i],[X,Y]=xy(p.pos);
-  let ox=(k%4-(Math.min(ids.length,4)-1)/2)*.44,oy=Math.floor(k/4)*.35+.113;
+  let [ox,oy]=seatOffset(ids.length,k);
   if(move?.id===p.id){
    let a=move.progress,out=Math.max(0,1-a*1.6),into=Math.max(0,1-(move.ids.length-1-a)*1.6);
    X=cx+(trav[0]-x+out*move.ox+into*ox)*u;Y=cy+(trav[1]-y+out*move.oy+into*oy)*u;
@@ -168,16 +216,25 @@ function render(now){
     disk(X,top,Math.max(10,u*.126),'#234578');text(move.ids.length-1-Math.floor(a),X,top,Math.max(12,u*.16),'white')
    }
   }else{X+=ox*u;Y+=oy*u}
-  token(p,i,X,Y,i===game.turn,t)
+  token(p,i,X,Y,i===game.turn,t,ids.length)
  })
  }
  Models?.draw(t,tokens,parcels)
 }
-const pointers=new Map();let pinch=0;
-cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);pointers.set(e.pointerId,e);drag={sx:e.clientX,sy:e.clientY,x,y,moved:pointers.size>1};pinch=0};
+const pointers=new Map();
+function gesture(){
+ const [a,b]=pointers.values();
+ return [Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY),(a.clientX+b.clientX)/2,(a.clientY+b.clientY)/2]
+}
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);pointers.set(e.pointerId,e);drag={sx:e.clientX,sy:e.clientY,x,y,moved:pointers.size>1}};
 cv.onpointermove=e=>{
- if(!drag||!pointers.has(e.pointerId))return;pointers.set(e.pointerId,e);
- if(pointers.size===2){let [a,b]=[...pointers.values()],d=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);if(pinch>0)scale(d/pinch);pinch=d;drag.moved=true;return}
+ if(!drag||!pointers.has(e.pointerId))return;
+ const prev=pointers.size===2?gesture():null;pointers.set(e.pointerId,e);
+ if(prev){
+  const [d,mx,my]=gesture();
+  if(prev[0]>1&&d>1)magnify(d/prev[0],prev[1],prev[2],mx,my);
+  drag.moved=true;return
+ }
  let a=e.clientX-drag.sx,b=e.clientY-drag.sy;
  if(Math.hypot(a,b)>6){manual=true;drag.moved=true;point(drag.x-a/u,drag.y-b/u);x=dx;y=dy}
 };
@@ -188,10 +245,10 @@ cv.onpointerup=e=>{
  let i=spot?spot[2]:tiles.findIndex((_,i)=>{let [a,b]=xy(i);return Math.abs(a-e.clientX)+Math.abs(b-e.clientY)/.625<u*.7});
  if(i!==-1){let j=game.phase==='route'?game.ways.findIndex(p=>p.at(-1)===i):-1;window.selectTile(i,j)}
  }
- drag=null
+ const rem=pointers.values().next().value;drag=rem?{sx:rem.clientX,sy:rem.clientY,x,y,moved:true}:null
 };
 cv.onpointercancel=()=>{pointers.clear();drag=null};
-cv.onwheel=e=>{e.preventDefault();scale(e.deltaY>0?.87:1.15)};
+cv.onwheel=e=>{e.preventDefault();magnify(e.deltaY>0?.87:1.15,e.clientX,e.clientY)};
 window.addEventListener('resize',layout);layout();requestAnimationFrame(render);
 return {set,scale,focus,find:i=>{focus(i);mark=i}}
 })();

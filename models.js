@@ -1,5 +1,5 @@
 'use strict';
-const Models=(()=>{
+var Models=(()=>{
  const T=window.THREE;if(!T)return null;
  let gl;
  try{gl=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'low-power'})}catch{return null}
@@ -239,7 +239,7 @@ const Models=(()=>{
  layer.onpointerup=layer.onpointercancel=()=>anchor=null;
  function draw(t,tokens,parcels){
   const portrait=document.querySelector('#cover:not([hidden]) #portrait'),host=portrait||board;
-  let w=portrait?portrait.clientWidth:innerWidth,h=portrait?portrait.clientHeight:innerHeight;
+  let w=host.clientWidth,h=host.clientHeight;
   if(w<1||h<1)return;
   if(host!==parent||w!==last||h!==rotation){
    if(portrait)host.append(layer);else board.after(layer);

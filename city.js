@@ -79,7 +79,7 @@ function routes(g,p,n){
  go(p.prev,p.pos,[]);return out
 }
 function aim(g,p,path){
- let i=path.at(-1),t=tiles[i];return (g.plots[i].owner===p.id?380:-rent(g,i))+(t.price?150:t.name==='医院'?-400:500)+rand(140)
+ let i=path.at(-1),t=tiles[i];return (g.plots[i].owner===p.id?380:-rent(g,i))+(t.price?150:t.name==='医院'?-cost(g,350):500)+rand(140)
 }
 const cards=[
  ['遥控骰','这次自己选 1～6 点。'],['免租券','抵消下一次过路费，直到触发。'],['商业间谍','提前查看一家公司的下次行情，再获一次交易机会。'],['利空爆料','指定股票立即下跌 25%，可以先做空。'],['停业整顿','对手一家产业停收租金，持续一圈回合。'],['拉升股价','指定股票立即上涨 25%。'],['顺手牵羊','抽走一名对手的一张道具卡。'],['工程队','自家一家产业免费升一级。'],['路障','放在任一地块，下一位经过的玩家会被迫停下。'],['转向卡','原路掉头，避开对手的地盘。']
@@ -93,7 +93,7 @@ function seat(g,id,name,bot=false){
 function reset(g){
  let humans=g.players.filter(p=>!p.bot),rev=g.revision+1;
  Object.assign(g,fresh(),{players:humans,revision:rev,offer:null,dice:null});
- humans.forEach((p,i)=>Object.assign(p,{pos:0,prev:null,out:false,hand:[],shares:stocks.map(()=>0),debt:0,cash:6500,shield:false,short:null,secret:null}));
+ humans.forEach((p,i)=>Object.assign(p,{pos:0,prev:null,place:null,out:false,hand:[],shares:stocks.map(()=>0),debt:0,cash:6500,shield:false,short:null,secret:null}));
 }
 function vacate(g,id,reason){
  let p=g.players.find(p=>p.id===id);if(!p)return false;
@@ -101,21 +101,26 @@ function vacate(g,id,reason){
  else g.players.splice(g.players.indexOf(p),1);
  log(g,p.name+' · '+reason+(g.running?'，电脑接手':''));return true
 }
-function start(g,solo,count,rounds){
+function start(g,solo,count){
  if(g.running||g.phase!=='lobby'||(!solo&&g.players.filter(p=>p.online).length<2))return false;
  count=Math.max(g.players.length,Math.min(10,Math.max(4,Number.isInteger(count)?count:4)));
  while(g.players.length<count){let n=g.players.length;seat(g,'cpu'+n,names.find((_,a)=>!g.players.some(q=>q.avatar===a)),true)}
  g.players.forEach((p,i)=>{p.hand=[i===0?0:rand(cards.length),2+rand(4)];p.shield=false});
- g.running=true;g.max=[10,16,24].includes(rounds)?rounds:16;g.round=1;g.tick=0;g.players.forEach(p=>p.prev=null);
+ g.running=true;g.round=1;g.tick=0;g.players.forEach(p=>p.prev=null);
  g.quotes=[80,95,110,90,125,100];g.future=forecast();g.series='local';log(g,'开市！每人领到 6,500 金和两张卡。');begin(g);return true
 }
 function actor(g){return g.players[g.phase==='offer'?g.offer.to:g.turn]}
-const value=(g,i)=>tiles[i].price+g.plots[i].level*600;
+// Count completed rounds only. Use integer percentages to keep every client in sync.
+const tier=g=>Math.max(0,Math.floor((g.round-1)/5));
+const inflation=g=>100+10*tier(g);
+const cost=(g,base)=>Math.round(base*inflation(g)/100);
+const allowance=g=>380-200*tier(g);
+const value=(g,i)=>cost(g,tiles[i].price+g.plots[i].level*600);
 function worth(g,p){return p.out?0:p.cash-p.debt+p.shares.reduce((a,n,i)=>a+n*g.quotes[i],0)+g.plots.reduce((a,t,i)=>a+(t.owner===p.id?value(g,i):0),0)+(p.short?(p.short.price*2-g.quotes[p.short.i])*p.short.n:0)}
 function rent(g,i){
  let t=g.plots[i],sector=tiles[i].sector;if(!t.owner||t.until>g.tick)return 0;
  let n=g.plots.filter((r,k)=>r.owner===t.owner&&tiles[k].sector===sector).length;
- return Math.round((tiles[i].price*.36+(tiles[i].big?440:290)*t.level)*[0,1,1.5,2.3,2.6][Math.min(n,4)]*Math.min(1.6,Math.max(.6,g.quotes[sector]/100)))
+ return cost(g,(tiles[i].price*.36+(tiles[i].big?440:290)*t.level)*[0,1,1.5,2.3,2.6][Math.min(n,4)]*Math.min(1.6,Math.max(.6,g.quotes[sector]/100)))
 }
 function pay(g,p,n,to){
  if(p.cash<n){
@@ -128,7 +133,7 @@ function pay(g,p,n,to){
   }
  }
  let real=Math.min(p.cash,n);p.cash-=real;if(to)to.cash+=real;
- if(real<n){p.out=true;p.short=null;log(g,p.name+' 资不抵债，退出竞争')}
+ if(real<n){p.place=g.players.filter(q=>!q.out).length;p.out=true;p.short=null;log(g,p.name+' 资不抵债，退出竞争')}
  return real
 }
 function forecast(){return stocks.map(()=>pick([-25,-15,-10,-5,5,10,15,25]))}
@@ -137,12 +142,16 @@ function market(g){
  let crisis=g.round%5===0?pick([-22,-16,18]):0;
  g.quotes.forEach((_,i)=>price(g,i,g.future[i]+crisis));g.future=forecast();
  log(g,crisis?'市场震荡，全行业额外'+(crisis>0?'+':'')+crisis+'%':'行情刷新 · '+stocks[g.quotes.indexOf(Math.max(...g.quotes))]+'领跑股价');
- for(let p of g.players){
+ // If several players cannot pay this round, settle the lowest net worth first.
+ const active=g.players.filter(p=>!p.out).sort((a,b)=>worth(g,a)-worth(g,b));
+ const net=allowance(g);
+ for(let p of active){
+  if(g.players.filter(q=>!q.out).length===1)break;
   p.secret=null;
-  if(p.out)continue;
   if(p.short){let {i,n,price:old}=p.short;p.short=null;let gain=(old-g.quotes[i])*n;p.cash+=old*n;log(g,p.name+' 做空'+stocks[i]+'结算 '+(gain>=0?'+':'')+gain);if(gain<0)pay(g,p,-gain);else p.cash+=gain}
   if(p.out)continue;
-  if(p.debt)pay(g,p,100);if(!p.out&&g.round<g.max)p.cash+=380;
+  if(p.debt)pay(g,p,100);
+  if(!p.out){if(net<0)pay(g,p,-net);else p.cash+=net}
  }
 }
 function begin(g){
@@ -151,15 +160,16 @@ function begin(g){
  if(g.round>1&&g.round%3===1&&p.hand.length<5)p.hand.push(rand(8))
 }
 function end(g){
- g.running=false;g.phase='result';g.revision++;g.offer=null;log(g,'收市！按净资产结算排名。')
+ g.running=false;g.phase='result';g.revision++;g.offer=null;log(g,g.players.find(p=>!p.out).name+' 坚持到了最后，赢得本局！')
 }
 function next(g){
  if(g.players.filter(p=>!p.out).length<=1)return end(g);
  do{
   g.tick++;g.turn++;
   if(g.turn===g.players.length){
-   g.turn=0;market(g);if(g.round>=g.max||g.players.filter(p=>!p.out).length<=1)return end(g);
+   g.turn=0;market(g);if(g.players.filter(p=>!p.out).length<=1)return end(g);
    g.round++;
+   if((g.round-1)%5===0)log(g,'物价涨至 '+inflation(g)+'% · 每轮津贴抵扣开销后 '+(allowance(g)>=0?'+':'')+allowance(g)+' 金');
   }
  }while(g.players[g.turn].out);
  begin(g)
@@ -188,22 +198,23 @@ function travel(g,p,j){
  }else if(info.name==='机会'||info.name==='嘉年华'){
   if(p.hand.length<5){let k=rand(8);p.hand.push(k);note+='抽到「'+cards[k][0]+'」。'}else{note+='手牌已满，折现 500。';p.cash+=500}
   if(info.name==='嘉年华'){p.cash+=400;note+='嘉年华奖金 +400。'}
-  }else if(info.name==='地铁'){note+='可花 250 金换乘到其他地铁站。'}else if(info.name==='医院'){note+='体检收费 '+pay(g,p,350)+'，送一张免租保障。';p.shield=true}
- else if(info.name==='商店'){note+='本回合可花 350 买一张指定卡。'}
+  }else if(info.name==='地铁'){note+='可花 '+cost(g,250)+' 金换乘到其他地铁站。'}else if(info.name==='医院'){note+='体检收费 '+pay(g,p,cost(g,350))+'，送一张免租保障。';p.shield=true}
+ else if(info.name==='商店'){note+='本回合可花 '+cost(g,350)+' 金买一张指定卡。'}
  else if(info.name==='银行'){p.cash+=500;note+='储蓄利息 +500。';if(p.debt){p.debt=Math.max(0,p.debt-500);note+='另免除 500 贷款。'}}
  else if(info.name==='金库'){p.cash+=950;note+='金库分红 +950。'}
  else if(info.name==='交易所'){p.cash+=550;g.trades+=2;note+='分红 +550，额外交易两次。'}
  else if(i!==0){
   let ev=rand(5),k=rand(6);
   if(ev===0){p.cash+=900;note+='中了城市大奖 +900。'}
-  if(ev===1){note+='设备故障，花费 '+pay(g,p,400)+'。'}
+  if(ev===1){note+='设备故障，花费 '+pay(g,p,cost(g,400))+'。'}
   if(ev===2||ev===3){price(g,k,ev===2?35:-35);note+=stocks[k]+(ev===2?'获大单，涨':'遭退单，跌')+'35%。'}
   if(ev===4){for(let q of g.players)if(!q.out)q.cash+=450;note+='消费补贴，全员 +450。'}
  }
  g.event=note;log(g,p.name+' 掷出 '+n+' · '+info.name+'，'+note)
+ if(p.out)next(g)
 }
 function buyCost(g,p){
- let i=p.pos,t=g.plots[i];return !t.owner?value(g,i):t.owner===p.id?(t.level<3?600:0):Math.round(value(g,i)*1.65)
+ let i=p.pos,t=g.plots[i];return !t.owner?value(g,i):t.owner===p.id?(t.level<3?cost(g,600):0):Math.round(value(g,i)*1.65)
 }
 function land(g,p,buy){
  if(buy){
@@ -242,12 +253,12 @@ function move(g,p,m){
  let {a,i,n}=m;
  if(g.phase==='offer'){
   if(a==='accept'||a==='reject')return deal(g,a==='accept');
-  if(a!=='counter'||g.offer.counter||!Number.isInteger(n)||n<100||n>20000)return false;
+  if(a!=='counter'||g.offer.counter||!Number.isInteger(n)||n<100||n>cost(g,20000))return false;
   Object.assign(g.offer,{counter:true,to:g.turn,price:n});g.revision++;return true
  }
  if(g.phase==='route'){if(a!=='route'||!Number.isInteger(i)||!g.ways[i])return false;travel(g,p,i);return true}
- if(a==='metro'&&g.phase==='land'&&!g.ridden&&tiles[p.pos].name==='地铁'&&Number.isInteger(i)&&tiles[i]?.name==='地铁'&&p.pos!==i&&p.cash>=250){p.pos=i;p.prev=null;p.cash-=250;g.ridden=true;g.revision++;log(g,p.name+' 换乘地铁');return true}
- if(a==='shop'&&g.phase==='land'&&tiles[p.pos].name==='商店'&&!g.shopped&&p.cash>=350&&p.hand.length<5&&Number.isInteger(i)&&cards[i]){p.hand.push(i);p.cash-=350;g.shopped=true;g.revision++;return true}
+ if(a==='metro'&&g.phase==='land'&&!g.ridden&&tiles[p.pos].name==='地铁'&&Number.isInteger(i)&&tiles[i]?.name==='地铁'&&p.pos!==i&&p.cash>=cost(g,250)){p.pos=i;p.prev=null;p.cash-=cost(g,250);g.ridden=true;g.revision++;log(g,p.name+' 换乘地铁');return true}
+ if(a==='shop'&&g.phase==='land'&&tiles[p.pos].name==='商店'&&!g.shopped&&p.cash>=cost(g,350)&&p.hand.length<5&&Number.isInteger(i)&&cards[i]){p.hand.push(i);p.cash-=cost(g,350);g.shopped=true;g.revision++;return true}
  if(a==='end'||a==='buy')return g.phase==='land'&&land(g,p,a==='buy');
  if(p.out)return false;
  if(a==='roll'&&g.phase==='roll'){roll(g,p);return true}
@@ -265,7 +276,7 @@ function move(g,p,m){
   p.cash+=p.debt?-p.debt:2000;p.debt=p.debt?0:2000;g.loanUsed=true;log(g,p.name+(p.debt?' 贷款 2000':' 偿清贷款'))
  }else if(a==='card'&&g.phase==='roll'){if(!card(g,p,m))return false}
  else if(a==='offer'&&!g.negotiated&&g.phase==='roll'){
-  if(!Number.isInteger(i)||!Number.isInteger(n)||n<100||n>20000||n>p.cash)return false;
+  if(!Number.isInteger(i)||!Number.isInteger(n)||n<100||n>cost(g,20000)||n>p.cash)return false;
   let to=g.players.findIndex(q=>q.id===g.plots[i]?.owner);if(to===-1||to===g.turn)return false;
   g.negotiated=true;g.offer={to,seller:to,i,price:n};g.phase='offer'
  }else return false;
@@ -310,5 +321,5 @@ function timing(g,rolled){
  const walk=g.phase==='land'&&g.dice.path.length?step*g.dice.path.length+130:0;
  return {roll,step,total:roll+walk}
 }
-return {timing,titles,fresh,seat,view,reset,move,timeout,actor,start,vacate,log,rand,rent,value,buyCost,worth,colors,sectors,tiles,stocks,cards,names,LIMIT}
+return {timing,titles,cost,inflation,allowance,fresh,seat,view,reset,move,timeout,actor,start,vacate,log,rand,rent,value,buyCost,worth,colors,sectors,tiles,stocks,cards,names,LIMIT}
 })();

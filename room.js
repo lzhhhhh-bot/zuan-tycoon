@@ -208,10 +208,10 @@ const Room = (() => {
     for(const id of grace.keys())cancelGrace(id);
     reactions.clear();kicked.clear();departures.clear();connections.clear();tokens.clear();peer=null;channel=null;deadline=0;
   }
-  function practice(name,count=4,rounds=16,avatar=0){
+  function practice(name,count=4,avatar=0){
     stop();mode='practice';room='';me='host';game=City.fresh();
     City.seat(game,me,name);
-    game.players[0].avatar=avatar;game.hostId=me;City.start(game,true,count,rounds);update()
+    game.players[0].avatar=City.names[avatar]?avatar:0;game.hostId=me;City.start(game,true,count);update()
   }
   function update(until=0){
     clearTimeout(timer);
@@ -284,7 +284,7 @@ const Room = (() => {
       if(!game.players.some(q=>q.avatar===msg.i))p.avatar=msg.i;
       broadcast();return
     }
-    if(msg.type==='start'&&id===me&&City.start(game,mode==='practice',msg.count,msg.rounds)){
+    if(msg.type==='start'&&id===me&&City.start(game,mode==='practice',msg.count)){
       game.series=codeOf(12);departures.clear();return update()
     }
     if(msg.type==='move'&&id!==me&&(msg.rev!==game.revision||msg.series&&msg.series!==game.series)){
