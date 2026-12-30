@@ -2,11 +2,11 @@
 const palette=['#167aff','#fe4b79','#09b882','#9d46ee','#fd8228','#0bc2e3','#bd3c38','#518836','#b36340','#445bb3'];
 const Board=(()=>{
 const cv=document.getElementById('board'),c=cv.getContext('2d'),base=new Image(),faces=new Image(),tiles=City.tiles;
-base.src='island.webp';faces.src='people.webp';
+base.src='island.webp';faces.src='people.webp?v=bay2';
 const coords=tiles.map(t=>[(t.x-t.z)*Math.SQRT1_2,(t.x+t.z)*Math.SQRT1_2*.625-.16]);
 let tokens=[],parcels=[],yaw=0,signs=[];
  let defer=0,held,routeZoom,nowZoom;
-let W,H,u=1,cx=0,cy=0,zoom=1.36,drag,game,me,x=0,y=0,dx=0,dy=0,move,prev,mark=-1,was=0,manual=false;
+let W,H,u=1,cx=0,cy=0,zoom=1.36,drag,game,me,x=0,y=0,dx=0,dy=0,move,showPaths=0,mark=-1,was=0,manual=false;
 const xy=i=>[(coords[i][0]-x)*u+cx,(coords[i][1]-y)*u+cy];
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)),lerp=(a,b,k)=>a+(b-a)*k;
 const point=(a,b)=>{dx=clamp(a,-16,16);dy=clamp(b,-10,10)};
@@ -30,17 +30,24 @@ function set(g,id){
   held=coords[updated];defer=performance.now()+760;
  }
  if(routeZoom&&g.phase!=='route'){zoom=nowZoom;routeZoom=false;layout()}
- if(d?.path?.length&&(!prev||prev.tick!==d.tick||prev.id!==d.id)&&game&&game.running&&g.phase==='land'){
-  move={ids:[d.from,...d.path],start:performance.now(),id:d.id};manual=false;
+ const same=game?.running&&g.running&&g.series===game.series&&g.tick===game.tick;
+ const rolled=same&&game.phase==='roll'&&['route','land'].includes(g.phase);
+ const picked=same&&game.phase==='route'&&g.phase==='land';
+ const timing=(rolled||picked)&&d&&!matchMedia('(prefers-reduced-motion: reduce)').matches?City.timing(g,rolled):null;
+ if(rolled)showPaths=performance.now()+(timing?.roll||0);
+ if(timing&&d.path.length){
+  const count=game.players.filter(p=>!p.out&&p.pos===d.from).length;
+  move={ids:[d.from,...d.path],start:performance.now()+timing.roll,id:d.id,step:timing.step,
+   ox:((count-1)%4-(Math.min(count,4)-1)/2)*.44,oy:Math.floor((count-1)/4)*.35+.113};manual=false;
  }
- if(!g.dice)move=null;
+ if(!same||g.phase!=='land')move=null;
  if(!game||g.turn!==game.turn||g.round!==game.round||!g.dice){if(zoom)focus(g.players[g.turn]?.pos??0);move=null}
  if(g.phase==='route'&&game?.phase!=='route'&&zoom){
   focus(g.players[g.turn].pos);let extent=g.ways.flat().map(i=>coords[i]);
   let far=Math.max(...extent.map(([a,b])=>Math.max(Math.abs(a-dx)*u/(W*.42),Math.abs(b-dy)*u/(H*.295))));
   if(far>1){nowZoom=zoom;zoom/=far;routeZoom=true;layout()}
  }
- prev=d;game=g
+ game=g;return timing
 }
 function round(x,y,w,h,r,col){c.fillStyle=col;c.beginPath();c.roundRect(x,y,w,h,r);c.fill()}
 function text(t,x,y,s,col='#16365d',edge=null){
@@ -50,28 +57,29 @@ function text(t,x,y,s,col='#16365d',edge=null){
 }
 function disk(x,y,r,fill){c.fillStyle=fill;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill()}
 function poly(a,color){c.fillStyle=color;c.beginPath();for(let p of a)c.lineTo(...p);c.closePath();c.fill()}
-function house(X,Y,col,level){
+function house(X,Y,col,level,sector){
  c.save();c.translate(X,Y);c.scale(u*.7,u*.7);
  let h=.21+level*.102;
  poly([[-.26,-.14],[0,0],[0,-h],[0,-h-.33],[-.26,-h-.13]],'#fff9dd');
  poly([[.26,-.14],[0,0],[0,-h-.24],[.26,-h-.13]],'#bdcedc');
  for(let j=0;j<=level;j++){round(-.19,-.18-.1*j,.09,.062,.012,'#406b8f');round(.087,-.18-.1*j,.092,.062,.012,'#395274')}
- poly([[-.33,-.13-h],[-.12,-.35-h],[.34,-.16-h],[.04,-h]],col);
- poly([[-.12,-.35-h],[.138,-.44-h],[.34,-.16-h]],'#ffe594');c.restore()
+ poly([[-.33,-.13-h],[-.12,-.35-h],[.34,-.16-h],[.04,-h]],City.colors[sector]);
+ poly([[-.12,-.35-h],[.138,-.44-h],[.34,-.16-h]],'#ffe594');round(-.23,-.112,.43,.08,.015,col);
+ if(u>36)text(City.sectors[sector][0],0,-h-.164,.22,'white','#244477');c.restore()
 }
 function tile(t,i){
  let [X,Y]=xy(i);if(X<-3*u||Y<-3*u||X>W+3*u||Y>H+3*u)return;
  let plot=game.plots[i],owner=game.players.findIndex(p=>p.id===plot.owner),color=City.colors[t.sector],occupied=owner!==-1;
- if(mark===i||occupied){c.save();c.translate(X,Y);c.scale(u,u*.625);c.rotate(Math.PI*.25);c.lineWidth=.064;c.strokeStyle=mark===i?'#ffee32':palette[owner];c.beginPath();c.roundRect(-.44,-.44,.88,.88,.075);c.stroke();c.restore()}
+ if(mark===i||occupied){c.save();c.translate(X,Y);c.scale(u,u*.625);c.rotate(Math.PI*.25);c.lineWidth=.064;c.strokeStyle=mark===i?'#ffee32':palette[game.players[owner]?.avatar];c.beginPath();c.roundRect(-.44,-.44,.88,.88,.075);c.stroke();c.restore()}
  if(t.sector<0){
  const sig={'机会':'?','风云':'!','银行':'￥','金库':'$','医院':'+','地铁':'M','嘉年华':'★','交易所':'↗','商店':'券','起点':'GO'}[t.name];
  text(sig,X,Y-u*.047,.292*u,'white','#00000021');
  if(u>41)text(t.name,X,Y+.155*u,u*.14,'#ffffff','#00234947')
  }else{
  let lot=t.lot,A=cx+((lot.x-lot.z)*Math.SQRT1_2-x)*u,D=cy+((lot.x+lot.z)*Math.SQRT1_2*.625-.09-y)*u;
- const tint=palette[owner];
+ const tint=palette[game.players[owner]?.avatar];
  if(occupied){
-  if(Models&&u>=36){parcels.push([i,t,A,D,u,plot.level,tint]);signs.push([A,D-.28*u,i])}else house(A,D,tint,plot.level)
+  if(Models&&u>=36){parcels.push([i,t,A,D,u,plot.level,tint]);signs.push([A,D-.28*u,i])}else house(A,D,tint,plot.level,t.sector)
   round(X-.265*u,Y-.096*u,.53*u,.206*u,.08*u,tint);
   text(plot.until>game.tick?'停业':City.rent(game,i),X,Y+.014*u,.14*u,'#fff')
  }else if(u>=54){
@@ -96,15 +104,15 @@ function tile(t,i){
 function token(p,i,X,Y,active,t){
  let R=Math.max(zoom?.19*u:7,7)*(active?1.26:1);
  if(Models&&u>32){
- let size=u*(active?.49:.422),walk=move?.id===p.id;
- if(game.players.filter(q=>!q.out&&q.pos===p.pos).length>1&&!walk)size*=.83;
+ let size=u*(active?.49:.422),walk=move?.id===p.id&&move.progress>0;
+ if(!walk&&(move?.id===p.id?move.ox!==0:game.players.filter(q=>!q.out&&q.pos===p.pos).length>1))size*=.83;
  let clr=palette[p.avatar];c.save();c.translate(X,Y);
  c.fillStyle='#18294b61';c.beginPath();c.ellipse(0,0,size*.73,size*.25,0,0,Math.PI*2);c.fill();
  c.lineWidth=active?4:2;c.strokeStyle=clr;c.stroke();
  if(active){let top=-size*(p.avatar===5?2.17:2.02)-5+Math.sin(t*4)*4;
  poly([[-9,top-11],[9,top-11],[0,top+2]],'#994619');
  poly([[-9,top-14],[9,top-14],[0,top-1]],'#ffe137')}
- c.restore();tokens.push([p.avatar,X,Y,size,walk?yaw:(i%2?-.285:.29),walk]);return
+ c.restore();tokens.push([p.avatar,X,Y,size,walk?yaw:(i%2?-.285:.29),walk?move.progress:0]);return
  }
  if(active)Y-=Math.sin(t*4)*.028*u;
  c.save();c.translate(X,Y);c.fillStyle='#0a295146';c.beginPath();c.ellipse(0,0,R*.97,R*.27,0,0,Math.PI*2);c.fill();
@@ -117,11 +125,12 @@ function token(p,i,X,Y,active,t){
  c.restore()
 }
 function render(now){
- requestAnimationFrame(render);if(!game||now-was<25||document.hidden)return;
+ requestAnimationFrame(render);if(!game||now-was<(move?12:25)||document.hidden)return;
  let dt=clamp((now-was)/1000,.01,.1);was=now;
  let t=now/1000,trav;
  if(move){
- let a=clamp((now-move.start)/125,0,move.ids.length-1),k=Math.floor(a),start=coords[move.ids[k]],end=coords[move.ids[k+1]]||start;
+ let a=clamp((now-move.start)/move.step,0,move.ids.length-1),k=Math.floor(a),start=coords[move.ids[k]],end=coords[move.ids[k+1]]||start;
+ move.progress=a;
  yaw=Math.atan2(end[0]-start[0],(end[1]-start[1])/.625);trav=[lerp(start[0],end[0],a-k),lerp(start[1],end[1],a-k)];
  if(!manual&&zoom)point(...trav);
  if(k>=move.ids.length-1)move=null
@@ -135,7 +144,7 @@ function render(now){
  }
  if(base.naturalWidth)c.drawImage(base,cx-(20+x)*u,cy-(13+y)*u,u*40,u*26);
  tokens=[];parcels=[];signs=[];tiles.forEach(tile);
- if(game.phase==='route'){
+ if(game.phase==='route'&&now>=showPaths){
  game.ways.forEach((path,j)=>{
   let col=['#0576ff','#fa5279','#8b43ec','#0c9d80','#e89c0b'][j%5];
   c.strokeStyle=col;c.lineWidth=clamp(.064*u,2,8);c.lineJoin='round';c.setLineDash([.1*u,.064*u]);
@@ -143,13 +152,22 @@ function render(now){
   let [X,Y]=xy(path.at(-1));disk(X,Y,Math.max(11,u*.23),'white');disk(X,Y,Math.max(9,u*.2),col);text(j+1,X,Y,Math.max(12,u*.24),'#fff')
  })
  }
- let groups={};game.players.forEach((p,i)=>{if(!p.out)(groups[p.pos]??=[]).push(i)});
+ let groups={};game.players.forEach((p,i)=>{if(!p.out)(groups[move?.id===p.id&&move.progress<.5?move.ids[0]:p.pos]??=[]).push(i)});
  for(let ids of Object.values(groups)){
  ids.sort((a,b)=>(a===game.turn)-(b===game.turn));
  ids.forEach((i,k)=>{
   let p=game.players[i],[X,Y]=xy(p.pos);
-  if(move?.id===p.id){X=cx+(trav[0]-x)*u;Y=cy+(trav[1]-y)*u-6*Math.abs(Math.sin((now-move.start)/125*Math.PI))}
-  else{X+=(k%4-(Math.min(ids.length,4)-1)/2)*.44*u;Y+=Math.floor(k/4)*.35*u+.113*u}
+  let ox=(k%4-(Math.min(ids.length,4)-1)/2)*.44,oy=Math.floor(k/4)*.35+.113;
+  if(move?.id===p.id){
+   let a=move.progress,out=Math.max(0,1-a*1.6),into=Math.max(0,1-(move.ids.length-1-a)*1.6);
+   X=cx+(trav[0]-x+out*move.ox+into*ox)*u;Y=cy+(trav[1]-y+out*move.oy+into*oy)*u;
+   if(a>0){
+    let f=a%1;
+    for(let j=0;j<3;j++)disk(X-u*(.15+.42*f)*Math.sin(yaw)+u*(j-1)*.09,Y-u*(.12+.26*f)*Math.cos(yaw)-u*j*f*.11,u*.055*(1-f),'#fff5cebf');
+    let top=Y-u*1.31;
+    disk(X,top,Math.max(10,u*.126),'#234578');text(move.ids.length-1-Math.floor(a),X,top,Math.max(12,u*.16),'white')
+   }
+  }else{X+=ox*u;Y+=oy*u}
   token(p,i,X,Y,i===game.turn,t)
  })
  }

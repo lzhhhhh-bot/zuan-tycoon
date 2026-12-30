@@ -32,6 +32,31 @@ const Room = (() => {
     },Math.max(0,ms));
   }
   const timeLeft=item=>Math.max(0,item.until-Date.now());
+  // Complete snapshots, indexed by plot. A lost frame does not break later snapshots.
+  function compact(state){
+    const {plots,...rest}=state;
+    const lots=[];
+    plots.forEach((p,i)=>{if(p.owner||p.level||p.until)lots.push([i,p])});
+    return {...rest,lots}
+  }
+  function expand(state){
+    if(!state?.lots)return;
+    state.plots=City.tiles.map(()=>({owner:null,level:0,until:0}));
+    for(const [i,p] of state.lots)state.plots[i]=p;
+    delete state.lots
+  }
+  let pendingMove=null,repeatTimer=0;
+  function settled(){clearTimeout(repeatTimer);pendingMove=null}
+  function resend(){
+    const m=pendingMove;
+    if(!m)return;
+    if(m.series!==game.series||m.rev!==game.revision||m.room!==room||Date.now()>m.expires)return settled();
+    if(live&&channel?.open&&!game.migrating){
+      channel.send(m.msg);
+      m.delay=Math.min(3200,m.delay*1.6)
+    }
+    clearTimeout(repeatTimer);repeatTimer=setTimeout(resend,m.delay)
+  }
   function publicView(id){
     const view=City.view(game,id);
     for(const p of view.players)if(grace.has(p.id))p.reconnectMs=timeLeft(grace.get(p.id));
@@ -123,7 +148,7 @@ const Room = (() => {
     const c=connections.get(next.id);
     const {history,...state}=game;
     const seats=[...departures].map(([k,p])=>[k,game.players.includes(p)?p.id:{id:p.id,stack:p.stack,uses:p.uses,wins:p.wins}]);
-    const packet={type:'succession',room,next:next.id,state,serial,tokens:[...tokens],kicked:[...kicked],seats,
+    const packet={type:'succession',room,next:next.id,state:c.compact?compact(state):state,serial,tokens:[...tokens],kicked:[...kicked],seats,
       interrupted:true,watchCode,term,grace:[...grace].map(([id,item])=>[id,timeLeft(item)]),
       remaining:resume?.remaining??Math.max(0,deadline-Date.now())};
     // A backup is for a lost connection. A delivered handoff is an explicit exit.
@@ -169,7 +194,7 @@ const Room = (() => {
   function stop(keepGuard=false){
     returning=null;wake=null;
     clearInterval(probeTimer);clearTimeout(refillTimer);
-    if(!keepGuard)clearGuard();
+    clearTimeout(repeatTimer);if(!keepGuard){clearGuard();settled()}
     clearTimeout(resume?.timer);resume=null;staged=null;transferring=false;
     epoch++;clearTimeout(timer);clearTimeout(waiter);clearTimeout(retry);clearInterval(heartbeat);
     clearTimeout(signaling);clearTimeout(notifyTimer);live=false;
@@ -183,10 +208,10 @@ const Room = (() => {
     for(const id of grace.keys())cancelGrace(id);
     reactions.clear();kicked.clear();departures.clear();connections.clear();tokens.clear();peer=null;channel=null;deadline=0;
   }
-  function practice(name,count=4,rounds=16){
+  function practice(name,count=4,rounds=16,avatar=0){
     stop();mode='practice';room='';me='host';game=City.fresh();
     City.seat(game,me,name);
-    game.hostId=me;City.start(game,true,count,rounds);update()
+    game.players[0].avatar=avatar;game.hostId=me;City.start(game,true,count,rounds);update()
   }
   function update(until=0){
     clearTimeout(timer);
@@ -195,8 +220,9 @@ const Room = (() => {
     deadline=0;
     if(g.running){
       const actor=City.actor(g);
-      const bot=actor.bot||!actor.online;
-      const ms=bot?(g.phase==='roll'?680:1050):(solo?0:g.phase==='offer'?20000:g.phase==='roll'?35000:24000);
+      const bot=actor.bot;
+      const show=g.dice&&['route','land'].includes(g.phase)?City.timing(g,g.phase==='route'||!g.dice.fork).total:0;
+      const ms=bot?(g.phase==='roll'?680:show+650):(solo?0:g.phase==='offer'?20000:g.phase==='roll'?35000:24000+show);
       if(ms)deadline=until?Math.min(until,Date.now()+ms):Date.now()+ms;
     }
     if(deadline)timer=setTimeout(auto,Math.max(5,deadline-Date.now()));
@@ -234,13 +260,16 @@ const Room = (() => {
       game.standbyId=staged?.c.standby?staged.packet.next:null;
     }
     if(mode==='host')for(const [id,c] of connections)if(c.open){
-      const state=publicView(id);
-      if(c.viewer&&c.retired?.())state.retired=true;
-      const backup=c.standby&&staged?.c===c?staged.packet:undefined;
-      c.send({type:'state',version:2,warm:true,id,game:state,backup,remaining:Math.max(0,deadline-Date.now())});
+      sendState(id,c);
       if(staged)c.prepare?.(staged.c===c?staged.exit:moving);
     }
     if(!resume)hooks.show(publicView(me),me,mode,room,deadline);
+  }
+  function sendState(id,c){
+      const state=publicView(id);
+      if(c.viewer&&c.retired?.())state.retired=true;
+      const backup=c.standby&&staged?.c===c?staged.packet:undefined;
+      c.send({type:'state',version:2,warm:true,id,game:c.compact?compact(state):state,backup,remaining:Math.max(0,deadline-Date.now())});
   }
   function handle(id,msg){
     const p=game.players.find(p=>p.id===id);
@@ -251,8 +280,16 @@ const Room = (() => {
       game.chat=[{id,name:p.name,i:msg.i,n:++game.seq},...game.chat].slice(0,8);
       return broadcast()
     }
+    if(msg.type==='avatar'&&game.phase==='lobby'&&Number.isInteger(msg.i)&&City.names[msg.i]){
+      if(!game.players.some(q=>q.avatar===msg.i))p.avatar=msg.i;
+      broadcast();return
+    }
     if(msg.type==='start'&&id===me&&City.start(game,mode==='practice',msg.count,msg.rounds)){
       game.series=codeOf(12);departures.clear();return update()
+    }
+    if(msg.type==='move'&&id!==me&&(msg.rev!==game.revision||msg.series&&msg.series!==game.series)){
+      const c=connections.get(id);if(c?.open)sendState(id,c);
+      return
     }
     if(msg.rev===game.revision){
       if(msg.type==='next'&&id===me&&game.phase==='result'){City.reset(game);return update()}
@@ -260,7 +297,7 @@ const Room = (() => {
         if(deadline&&Date.now()>=deadline)return;
         const before=game.phase,turn=game.turn; if(City.move(game,p,msg))return update(game.phase===before&&game.turn===turn?deadline:0);
         const text='操作未生效，请检查余额、回合和行动次数';
-        if(id===me)hooks.note(text);else connections.get(id)?.send({type:'notice',text});
+        if(id===me)hooks.note(text);else connections.get(id)?.send({type:'notice',text,invalid:msg.rev});
         return
       }
     }
@@ -282,7 +319,14 @@ const Room = (() => {
     if(msg.type==='leave'&&id!==me)release(id,'离桌');
   }
   function send(msg){
-    if(mode==='guest'){if(channel?.open&&live)channel.send(msg);return}
+    if(mode==='guest'){
+      if(msg.type==='move'){
+        if(pendingMove)return hooks.note('正在同步上一次行动…');
+        pendingMove={room,series:game.series,rev:msg.rev,msg:{...msg,series:game.series},delay:530,expires:Date.now()+24000};
+        return resend()
+      }
+      if(channel?.open&&live)channel.send(msg);return
+    }
     handle(me,msg);
   }
   function accept(c,e){
@@ -326,6 +370,7 @@ const Room = (() => {
       c.joining=true;
       const seatKey=await fingerprint(msg.token);
       if(e!==epoch||!c.open)return;
+      c.compact=msg.compact===true;
       c.delta=msg.delta===true;
       if(c.delta&&game.series&&msg.series===game.series&&Number.isSafeInteger(msg.lastHand)&&msg.lastHand>=0)c.sentHistory=msg.lastHand;
       const retired=()=>false;
@@ -501,7 +546,7 @@ const Room = (() => {
         }else{
           relay?.stop();relay=null;bridge();
         }
-        replenish(30000);
+        replenish(16000);
       },delay+City.rand(450));
     }
     async function opened(c){
@@ -520,9 +565,9 @@ const Room = (() => {
         if(channel!==c)return;
         if(spare)spare.lostAt??=Date.now();
         if(spare&&turnEnds)spare.remaining=Math.max(0,Math.min(spare.remaining,turnEnds-last));
-        if(live&&!swapping&&alternate?.open&&Date.now()-alternate.checked<12500){
+        if(!swapping&&alternate?.open&&Date.now()-alternate.checked<12500){
           const next=alternate;
-          alternate=null;channel=next;swapping=true;
+          alternate=null;channel=next;swapping=true;clearTimeout(waiter);
           clearInterval(heartbeat);clearInterval(probeTimer);clearTimeout(refillTimer);
           if(c.open)c.close();
           hooks.voiceStop?.();
@@ -546,6 +591,8 @@ const Room = (() => {
           if(msg.at>0&&last>=msg.at)c.latency=last-msg.at;
           hooks.network?.(network());return;
         }
+        if(msg.type==='succession')expand(msg.state);
+        if(msg.type==='notice'&&pendingMove&&msg.invalid===pendingMove.rev)settled();
         if(msg.type==='succession'&&live&&msg.room===room&&msg.next===me&&msg.state?.hostId===game.hostId){
           if(turnEnds&&game.revision===msg.state.revision)msg.remaining=Math.min(msg.remaining,Math.max(0,turnEnds-Date.now()));
           msg.receivedAt=msg.prepared&&spare?.receivedAt?spare.receivedAt:Date.now();
@@ -560,6 +607,9 @@ const Room = (() => {
         if(msg.type==='fun'&&live)return hooks.fun?.(msg);
         if(msg.type==='notice'&&live)return hooks.note?.(msg.text);
         if(msg.type!=='state')return;
+        lastReply=last;missedAt=0;
+        expand(msg.game);expand(msg.backup?.state);
+        if(live&&!swapping&&msg.game.series===game.series&&msg.game.revision<game.revision)return;
         clearTimeout(election);
         if(!live||swapping){
           if(msg.version!==2)clearInterval(heartbeat);
@@ -569,7 +619,7 @@ const Room = (() => {
           if(!allowWarm){
             alternate?.close();relay?.stop(c.relay?c:null);
             if(c.relay){const old=peer;peer=null;old?.destroy()}
-          }else replenish(switched?1800:12000);
+          }else replenish(switched?1400:6500);
           hooks.ready(c.relay?'中继':'直连',switched||rejoining);
           c.prepare?.(leavingTable);
         }
@@ -582,6 +632,10 @@ const Room = (() => {
         if(msg.game.migrating){c.resuming=true;hooks.busy('房主已交接，正在恢复棋局…');return}
         if(c.resuming){c.resuming=false;hooks.ready('棋局已恢复')}
         turnEnds=msg.remaining?Date.now()+msg.remaining:0;
+        if(pendingMove){
+          if(game.revision!==pendingMove.rev||game.series!==pendingMove.series)settled();
+          else if(!repeatTimer||rejoining&&c.restored!==true){c.restored=true;resend()}
+        }
         hooks.show(game,me,mode,room,turnEnds);
       });
       c.activate=()=>{
@@ -589,20 +643,20 @@ const Room = (() => {
         const reconnect=swapping||rejoining;
         c.send({type:watch?'watch':'join',name,token,version:2,reconnect,delta:true,
           series:reconnect?game?.series:undefined,lastHand:game?.history?.[0]?.hand||0,
-          migrate:true,standby:true,voice:!!hooks.voiceCapable});
+          compact:true,migrate:true,standby:true,voice:!!hooks.voiceCapable});
         const check=(resume=false)=>{
           if(e!==epoch||channel!==c)return;
           const now=Date.now(),woke=resume||now-lastTick>3200;
           lastTick=now;
           if(!c.open)return dropped();
           if(!live||swapping){
-            if(now-last>6000)dropped();
+            if(now-last>(alternate?.checked?2300:6000))dropped();
             return;
           }
           // A throttled tab gets a fresh probe before we disconnect it.
-          if(woke||now-(allowWarm?lastReply:last)>3400){
+          if(woke||now-(allowWarm?lastReply:last)>Math.min(7800,3200+3*(c.latency||0))){
             if(!woke&&missedAt&&now-missedAt>=1100)return dropped();
-            missedAt=now;
+            if(!missedAt||woke)missedAt=now;
           }
           c.send({type:'ping',at:now});
         };
@@ -618,7 +672,7 @@ const Room = (() => {
         if(!c.open||Date.now()-(c.checked||last)>14500){dropped();c.close();return}
         c.send({type:'probe'});
       };
-      probe();probeTimer=setInterval(probe,5000);
+      probe();probeTimer=setInterval(probe,3500);
     }
     function bridge(){
       if(e===epoch&&!relay&&(!code||allowWarm))relay=Relay.start(room,!code,hosted,opened,rejoining);

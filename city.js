@@ -2,7 +2,7 @@
 const lines=['这块地我要了！','房租打个折呗','你管这叫公平交易？','让我再贷一笔','有人跟我一起做空吗？','这波血赚！','股市有风险啊','想买哪家？开个价','房东来收租了','我对钱没兴趣'];
 const City=(()=>{
 const LIMIT=10,rand=n=>Math.floor(Math.random()*n),pick=a=>a[rand(a.length)];
-const names=['柴总','白富喵','鳄老板','企鹅董','熊猫哥','兔发财','虎爷','鼠掌柜','猪大亨','狐老板'];
+const names=['米骚瑞','金发仔','鬼笑笑','汤姆','小雨鸭','毛帽哥','小企鹅','鼠掌柜','猪大亨','狐老板'];
 const sectors=['餐饮','娱乐','科技','物流','金融','文旅'],colors=['#ff7e4b','#b37af5','#268bff','#00bb9c','#ef526e','#fbb829'];
 const stocks=['金勺餐饮','星光娱乐','芯海科技','海鸥速运','金港银行','晴空旅业'];
 const tiles=[],byKey={};
@@ -88,12 +88,12 @@ function fresh(){return {blocks:[],ways:[],players:[],running:false,phase:'lobby
 function log(g,text){g.log.unshift({n:++g.seq,text});g.log.length=Math.min(28,g.log.length)}
 function seat(g,id,name,bot=false){
  if(g.running||g.players.length>=LIMIT||g.players.some(p=>p.id===id))return false;
- g.players.push({id,name,bot,online:!bot,avatar:g.players.length,cash:6500,pos:0,shares:stocks.map(()=>0),debt:0,hand:[],out:false});return true
+ g.players.push({id,name,bot,online:!bot,avatar:names.findIndex((_,a)=>!g.players.some(q=>q.avatar===a)),cash:6500,pos:0,shares:stocks.map(()=>0),debt:0,hand:[],out:false});return true
 }
 function reset(g){
  let humans=g.players.filter(p=>!p.bot),rev=g.revision+1;
  Object.assign(g,fresh(),{players:humans,revision:rev,offer:null,dice:null});
- humans.forEach((p,i)=>Object.assign(p,{pos:0,avatar:i,prev:null,out:false,hand:[],shares:stocks.map(()=>0),debt:0,cash:6500,shield:false,short:null,secret:null}));
+ humans.forEach((p,i)=>Object.assign(p,{pos:0,prev:null,out:false,hand:[],shares:stocks.map(()=>0),debt:0,cash:6500,shield:false,short:null,secret:null}));
 }
 function vacate(g,id,reason){
  let p=g.players.find(p=>p.id===id);if(!p)return false;
@@ -104,8 +104,8 @@ function vacate(g,id,reason){
 function start(g,solo,count,rounds){
  if(g.running||g.phase!=='lobby'||(!solo&&g.players.filter(p=>p.online).length<2))return false;
  count=Math.max(g.players.length,Math.min(10,Math.max(4,Number.isInteger(count)?count:4)));
- while(g.players.length<count){let n=g.players.length;seat(g,'cpu'+n,names[n],true)}
- g.players.forEach((p,i)=>{p.avatar=i;p.hand=[i===0?0:rand(cards.length),2+rand(4)];p.shield=false});
+ while(g.players.length<count){let n=g.players.length;seat(g,'cpu'+n,names.find((_,a)=>!g.players.some(q=>q.avatar===a)),true)}
+ g.players.forEach((p,i)=>{p.hand=[i===0?0:rand(cards.length),2+rand(4)];p.shield=false});
  g.running=true;g.max=[10,16,24].includes(rounds)?rounds:16;g.round=1;g.tick=0;g.players.forEach(p=>p.prev=null);
  g.quotes=[80,95,110,90,125,100];g.future=forecast();g.series='local';log(g,'开市！每人领到 6,500 金和两张卡。');begin(g);return true
 }
@@ -167,7 +167,7 @@ function next(g){
 function roll(g,p){
  let n=g.fixed||1+rand(6),from=p.pos;
  g.dice={from,n,id:p.id,tick:g.tick,path:[]};
- g.ways=routes(g,p,n);
+ g.ways=routes(g,p,n);g.dice.fork=g.ways.length>1;
  if(g.ways.length===1)return travel(g,p,0);
  g.phase='route';g.revision++
 }
@@ -305,5 +305,10 @@ function view(g,id){
  if(g.offer&&![g.players[g.offer.to].id,g.players[g.turn].id,g.plots[g.offer.i].owner].includes(id))v.offer={to:g.offer.to};
  return JSON.parse(JSON.stringify(v))
 }
-return {fresh,seat,view,reset,move,timeout,actor,start,vacate,log,rand,rent,value,buyCost,worth,colors,sectors,tiles,stocks,cards,names,LIMIT}
+function timing(g,rolled){
+ const bot=g.players[g.turn].bot,roll=rolled?(bot?690:980):0,step=bot?176:270;
+ const walk=g.phase==='land'&&g.dice.path.length?step*g.dice.path.length+130:0;
+ return {roll,step,total:roll+walk}
+}
+return {timing,titles,fresh,seat,view,reset,move,timeout,actor,start,vacate,log,rand,rent,value,buyCost,worth,colors,sectors,tiles,stocks,cards,names,LIMIT}
 })();

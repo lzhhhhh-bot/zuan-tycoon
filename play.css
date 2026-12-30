@@ -19,7 +19,7 @@ header{top:2.5vh;left:2vw;right:2vw;justify-content:space-between;pointer-events
 #round strong{color:#ffda55}#round i{height:1em;width:2px;background:#ffffff47}
 #roster{display:flex;flex-direction:column;gap:.65em;top:14%;left:2%;width:clamp(174px,15vw,282px);max-height:65vh;overflow:auto;scrollbar-width:none;padding:6px 6px 12px 4px}
 .seat{position:relative;justify-content:start;flex-shrink:0;width:100%;padding:.48em .66em .48em .45em;text-align:left;border:3px solid white;background:#fffefa;gap:.65em}
-.face{display:inline-block;flex:none;width:3.14em;height:3.14em;background-image:url(people.webp);background-size:400% 300%;border-radius:50%;box-shadow:0 0 0 .17em var(--col);margin:.13em}
+.face{display:inline-block;flex:none;width:3.14em;height:3.14em;background-image:url(people.webp?v=bay2);background-size:400% 300%;border-radius:50%;box-shadow:0 0 0 .17em var(--col);margin:.13em}
 .seat.turn{border-color:#ffbe21;background:#fff7d0;box-shadow:0 0 0 2px white,0 6px #d2801b,0 8px 12px #163a8e44}
 .seat.turn:after{content:"";position:absolute;right:.5em;top:.5em;background:#ffb118;width:.51em;height:.51em;border-radius:50%}
 .seat div{min-width:0}.seat b{display:block;max-width:8.1em;text-overflow:ellipsis;overflow:hidden;font-size:.9em}.seat small{color:#6981a2;font-size:.67em}
@@ -40,7 +40,12 @@ header{top:2.5vh;left:2vw;right:2vw;justify-content:space-between;pointer-events
 #dock>button.main svg{color:#fff;filter:drop-shadow(1px 3px 0 #de760e);transform:rotate(-16deg)}
 #dock>button.main.wait{font-size:1.16em;width:11em;height:4.2em;background:#124888;color:#fff;box-shadow:inset 0 -5px #092c68,var(--shadow);overflow:hidden}
 #dice,#note{z-index:15;top:17vh;left:50%;transform:translate(-50%);background:#102e52f5;border-radius:25px;color:white;padding:.7em 1.4em;pointer-events:none;text-align:center;max-width:92vw;width:max-content}
-#dice{top:37%;font-size:4em;padding:.42em;animation:bop .4s both}
+#dice{top:42%;transform:translate(-50%,-50%);width:min(360px,90vw);height:auto;padding:0;background:none;filter:drop-shadow(0 6px 6px #102b5338)}
+#portrait[data-lot]:after{bottom:12%;width:43%;height:14%}
+#portrait small{z-index:2}
+#dock.inMotion{pointer-events:none}
+.signal{display:inline-block;width:9px;height:9px;border-radius:50%;background:#4effaf;box-shadow:0 0 0 2px #10295a33}
+.signal.slow{background:#ffb42c}
 @keyframes bop{from{transform:translate(-50%,-50%) scale(.55) rotate(-90deg)}}
 #cover{position:fixed;inset:0;background:#0a27567d;display:grid;place-items:center;z-index:8;padding:10px;backdrop-filter:blur(3px)}
 #panel{width:min(540px,96vw);border-radius:23px;background:#f5faff;border:4px solid white;padding:1.13em;box-shadow:0 7px #8ac3ef,0 17px 35px #12497675;max-height:90dvh;overflow:auto;font-size:clamp(15px,1.1vw,20px);scrollbar-width:thin}
@@ -88,3 +93,7 @@ header{top:max(9px,env(safe-area-inset-top));left:3%;right:3%}h1{font-size:clamp
 #portrait:after{content:'';position:absolute;left:50%;transform:translateX(-50%);bottom:4%;width:24%;height:7%;background:#15587540;border-radius:50%;filter:blur(3px);pointer-events:none}
 #portrait small{position:absolute;bottom:8px;right:10px;pointer-events:none}
 #portrait canvas{z-index:1}
+.wardrobe{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;margin:12px 0}
+.wardrobe button{flex-direction:column;padding:8px 1px 6px;gap:5px;min-width:0;font-size:clamp(11px,3vw,14px)}
+.wardrobe .face{width:clamp(28px,9vw,45px);height:auto;aspect-ratio:1}
+.wardrobe button:disabled{opacity:.5}

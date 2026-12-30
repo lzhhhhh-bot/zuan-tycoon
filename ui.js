@@ -31,19 +31,20 @@ function pop(key,title,content,lock=false){
  $('panel').scrollTop=0
 }
 function hide(){page='';$('cover').hidden=true}
-function send(a,i,n,more={}){if(!my())return;hide();Room.send({type:'move',a,i,n,rev:g.revision,...more})}
+function send(a,i,n,more={}){if(!my()||rolling)return;hide();Room.send({type:'move',a,i,n,rev:g.revision,...more})}
 function ring(){
  $('round').innerHTML=g.running?'<strong>第 '+g.round+' / '+g.max+' 轮</strong><i></i>'+(my()?'你的回合':safe(actor().name.slice(0,5))+' 行动中')+(deadline?' <b>'+Math.max(0,Math.ceil((deadline-Date.now())/1000))+'s</b>':''):g.phase==='result'?'本局已结束':'好友房 '+room
 }
 function render(){
  const p=self(),solo=mode==='practice';
- $('top').innerHTML=btn('room',ic('friends')+(solo?'好友联机':room),'connect')+btn('chat',ic('chat'),' ',false,'快捷聊天')+btn('audio',ic(sound?'volume':'off'),'',false,'声音')+btn('help',ic('info'),'',false,'玩法与设置');
+ $('top').innerHTML=btn('room',ic('friends')+(solo?'好友联机':room+(mode==='guest'?'<i class="signal"></i>':'')),'connect')+btn('chat',ic('chat'),' ',false,'快捷聊天')+btn('audio',ic(sound?'volume':'off'),'',false,'声音')+btn('help',ic('info'),'',false,'玩法与设置');
  ring();
  $('roster').innerHTML=g.players.map((p,i)=>btn('profile:'+i,face(p)+'<div><b>'+safe(p.name)+(p.id===id?' · 我':p.mic?' · 麦':p.bot?' · 电脑':!p.online?' · 离线':'')+'</b>'+money(p.cash)+'<small>'+(p.out?'已破产':'净资产 '+fmt(City.worth(g,p)))+'</small></div>','seat '+(p===actor()?'turn':''))).join('');
  let seat=$('roster').querySelector('.turn');if(seat)seat.scrollIntoView({block:'nearest',inline:'nearest'});
  $('ticker').innerHTML=ic('chat')+'<span>'+safe(g.log[0]?.text||'点击查看交易记录')+'</span>';
  const active=my(),action=!g.running?'room':active?g.phase:'follow';
  const label=!g.running?g.phase==='lobby'?'好友房':'排行榜':!active?'查看行动':g.phase==='land'?'落点结算':g.phase==='offer'?'查看报价':g.phase==='roll'?(g.fixed?'走 '+g.fixed+' 步':'掷骰子'):'选择路线';
+ $('dock').classList.toggle('inMotion',rolling);
  $('dock').innerHTML=btn('stock',ic('stock')+'股票')+btn('cards',ic('card')+'卡牌'+(p?.hand.length?'<span class="num">'+p.hand.length+'</span>':''))+btn(action,(g.running&&active&&action==='roll'?ic('dice'):'')+label,'main '+(g.running&&!active?'wait':''),rolling)+btn('estate',ic('estate')+'资产')+btn('trade',ic('deal')+'交易');
 }
 $('ticker').onclick=()=>historyPanel();
@@ -51,7 +52,7 @@ $('camera').innerHTML=[['map','全图'],['plus','放大'],['minus','缩小'],['f
 function show(data,who,type,num,end){
  let old=g;g=data;id=who;mode=type;room=num;deadline=end;
  if(mode!=='practice')Voice.sync(g,id);
- Board.set(g,id);
+ const timing=Board.set(g,id);
  if(old?.phase==='land'&&old.series===g.series&&g.running){
   let i=g.plots.findIndex((t,i)=>t.owner&&(t.owner!==old.plots[i].owner||t.level!==old.plots[i].level));
   if(i>=0){tone(523,659,784,1046);toast(tiles[i].name+' · '+(old.plots[i].owner===g.plots[i].owner?'扩建完成':old.plots[i].owner?'易主':'开业'))}
@@ -61,12 +62,11 @@ function show(data,who,type,num,end){
  if(g.chat[0]&&g.chat[0].n!==lastChat){lastChat=g.chat[0].n;toast(g.chat[0].name+'：'+lines[g.chat[0].i]);tone(700)}
  if(newStep){
   pending='';
-  hide();clearTimeout(rollTimer);rolling=false;$('dice').hidden=true;
-  if(g.running&&g.dice&&['land','route'].includes(g.phase)&&(old?.phase==='roll'||old?.phase==='route')){
-   let n=g.dice.n,route=g.phase==='route';
-   if(old?.phase==='roll'){$('dice').hidden=false;$('dice').textContent=['','⚀','⚁','⚂','⚃','⚄','⚅'][n];tone(440,540,680)}
+  hide();clearTimeout(rollTimer);rolling=false;Dice.stop();
+  if(timing){
    rolling=true;
-   rollTimer=setTimeout(()=>{rolling=false;$('dice').hidden=true;render();if(my()&&!page)decision()},route?530:Math.max(560,n*135+120))
+   if(timing.roll)Dice.play(g.dice.n,timing.roll,tone);
+   rollTimer=setTimeout(()=>{rolling=false;Dice.stop();render();if(my()&&!page)decision()},timing.total)
   }else if(g.phase==='result')rank();
   else if(g.phase==='lobby')lobby();
   else if(my()){tone(620,850);decision()}
@@ -88,7 +88,7 @@ function choose(){
 }
 function land(){
  let p=self(),i=p.pos,t=tiles[i],o=g.plots[i].owner,cost=City.buyCost(g,p),name=o===id?'扩建':o?'强制收购':'买下';
- let extra='';
+ let extra=t.price&&Models?row(btn('model:'+i+':'+(o===id?Math.min(3,g.plots[i].level+1):g.plots[i].level),'查看建筑与升级外观')):'';
  if(t.name==='商店'&&!g.shopped)extra=btn('shop','350 金选一张卡','blue',p.hand.length>=5||p.cash<350);
  if(t.name==='地铁'&&!g.ridden)extra=tiles.map((a,j)=>a.name==='地铁'&&j!==i?item('metro:'+j,loc(j)+'站','换乘 · 250 金','',p.cash<250):'').join('');
  pop('land',loc(i)+' · '+t.name+(t.big?' ★':''),'<p>'+safe(g.event)+'</p>'+stat('现金 <strong>'+fmt(p.cash)+'</strong>'+(t.price?'　'+(o?'当前租金 '+City.rent(g,i):'地价 '+cost):''))+
@@ -128,12 +128,15 @@ function profile(i){
  (own?'<p>贷款 2,000 金，每轮收息 100。<br>付不起租金时自动卖股、按七五折变卖产业。</p>'+row(btn('loan',p.debt?'还款 '+p.debt:'贷款 2,000','blue',!can()||g.loanUsed||p.debt>p.cash),btn('stock','股票'),my()&&g.phase==='land'?btn('land','落点结算'):''):'')+
  (list||'<p>还没有产业。</p>')+row(btn('find:'+p.pos,'定位棋子'),btn('rank','排行榜')))
 }
-function tile(i){
+function tile(i,level){
  let t=tiles[i],pl=g.plots[i],p=g.players.find(a=>a.id===pl.owner);
  const desc={'起点':'经过或停留可领取 1300 金。','机会':'随机获得一张卡，满手牌则获得 500 金。','金库':'领取 950 金。','交易所':'获得 550 金，并增加两次股票交易。','风云':'发生随机市场或个人事件。','银行':'分红 500，有贷款时再减免 500 本金。','医院':'体检花费 350，获得免租保障。','商店':'花 350 金买一张指定卡。','嘉年华':'抽卡并获得 400 金。','地铁':'花 250 金自由换乘其他站点。'};
- pop('tile',loc(i)+' · '+t.name, t.price?stat('估值 '+City.value(g,i)+'　租金 '+City.rent(g,i))+'<p>业主 · '+safe(p?.name||'待售')+'　行业 · '+City.sectors[t.sector]+(t.big?'　大型地块':'')+'</p>'+row(p?.id===id?btn('sell:'+i,'变卖 '+Math.round(City.value(g,i)*.75),'danger',!can()):p?btn('offer:'+i,'私下出价','blue',!my()||g.phase!=='roll'||g.negotiated):'',btn('find:'+i,'定位地块')):'<p>'+desc[t.name]+'</p>')
+ level??=pl.level;
+ const preview=Models&&t.price?'<div id="portrait" data-lot="'+i+'" data-level="'+level+'" data-color="'+(p?palette[p.avatar]:City.colors[t.sector])+'"><small>拖动旋转 · 外观预览</small></div>'+row(...['开业','扩建','旗舰','地标'].map((name,j)=>btn('model:'+i+':'+j,name,j===level?'blue':''))):'';
+ pop('tile',loc(i)+' · '+t.name, t.price?preview+stat('估值 '+City.value(g,i)+'　租金 '+City.rent(g,i))+'<p>业主 · '+safe(p?.name||'待售')+'　行业 · '+City.sectors[t.sector]+(t.big?'　大型地块':'')+'</p>'+row(p?.id===id?btn('sell:'+i,'变卖 '+Math.round(City.value(g,i)*.75),'danger',!can()):p?btn('offer:'+i,'私下出价','blue',!my()||g.phase!=='roll'||g.negotiated):'',btn('find:'+i,'定位地块'),my()&&g.phase==='land'&&self().pos===i?btn('land','返回结算','blue'):''):'<p>'+desc[t.name]+'</p>')
 }
 window.selectTile=(i,j)=>{
+ if(rolling)return;
  if(pending!==''&&my()&&g.phase==='roll'){let slot=pending;pending='';if(!i||g.blocks.includes(i))return toast('此处不能放置');send('card',i,0,{slot});return}
  if(my()&&g.phase==='route'&&j>=0)send('route',j);else tile(i)
 }
@@ -156,19 +159,27 @@ function options(){
  return '<div class="row"><select id="seats" aria-label="席位">'+[4,5,6,7,8,9,10].map(n=>'<option value="'+n+'" '+(n===seats?'selected':'')+'>'+n+' 人桌</option>').join('')+'</select><select id="rounds" aria-label="轮数">'+[10,16,24].map(n=>'<option value="'+n+'" '+(n===rounds?'selected':'')+'>'+n+' 轮</option>').join('')+'</select></div>'
 }
 function settings(){seats=Number($('seats')?.value)||4;rounds=Number($('rounds')?.value)||16}
-let nick='柴总',joining=location.hash.slice(1).toUpperCase();
+let chosen=0;
+function wardrobe(lobbyMode){
+ const current=lobbyMode?self()?.avatar:chosen;
+ return '<div class="wardrobe">'+City.names.map((n,i)=>{
+  const taken=lobbyMode&&g.players.some(p=>p.avatar===i&&p.id!==id);
+  return btn((lobbyMode?'pick:':'skin:')+i,face({avatar:i})+'<span>'+n+'</span>',current===i?'blue':'',taken)
+ }).join('')+'</div>'
+}
+let nick=City.names[0],joining=location.hash.slice(1).toUpperCase();
 if(!/^[A-Z2-9]{6}$/.test(joining))joining='';
 function roomMenu(){
  if(mode!=='practice'&&playing)return lobby();
- pop('room','好友联机','<p>4～10 人桌，两位真人即可开局，空位由电脑补足。联机适合可信好友，使用公开中继和浏览器直连。进入房间会结束当前单机局。</p><label>你的昵称</label><input id="nick" maxlength="10" value="'+safe(joining&&nick==='柴总'?'玩家'+(10+City.rand(90)):nick)+'"><label>好友房间号</label><input id="code" maxlength="6" placeholder="六位房间号" value="'+safe(joining)+'">'+row(btn('host','创建房间'),btn('join','加入好友','blue'))+row(btn('close','返回单人局')))
+ pop('room','好友联机','<p>4～10 人桌，两位真人即可开局，空位由电脑补足。联机适合可信好友，使用公开中继和浏览器直连。进入房间会结束当前单机局。</p><label>你的昵称</label><input id="nick" maxlength="10" value="'+safe(joining&&nick===City.names[0]?'玩家'+(10+City.rand(90)):nick)+'"><label>好友房间号</label><input id="code" maxlength="6" placeholder="六位房间号" value="'+safe(joining)+'">'+row(btn('host','创建房间'),btn('join','加入好友','blue'))+row(btn('close','返回单人局')))
 }
 function lobby(){
  let owner=mode==='host';
  pop('lobby','房间 '+safe(room),'<p>'+safe(linkStatus||'好友房')+' · '+g.players.filter(p=>p.online).length+' 人在线。'+(g.running?'短暂掉线保留 30 秒。':'至少两位真人开局，空位由电脑补足。')+'</p>'+row(btn('copy','复制邀请链接','blue'),btn('mic',mic?'闭麦':'开麦','',!Voice.capable))+
  g.players.filter(p=>!p.bot).map(p=>'<div class="item">'+face(p)+'<div>'+safe(p.name)+(p.id===g.hostId?' · 房主':'')+'</div>'+(p.online?'在线':'掉线')+(owner&&p.id!==id?btn('kick:'+p.id,'移出','danger'):'')+'</div>').join('')+
- (owner&&g.phase==='lobby'?options():'')+row(btn('exit','退出房间','danger'),g.running?btn('close','返回棋盘','blue'):g.phase==='result'?btn('rank','查看结算'):owner?btn('start','开始对局','gold',g.players.filter(p=>p.online).length<2):'等待房主开局'))
+ (g.phase==='lobby'?wardrobe(true):'')+(owner&&g.phase==='lobby'?options():'')+row(btn('exit','退出房间','danger'),g.running?btn('close','返回棋盘','blue'):g.phase==='result'?btn('rank','查看结算'):owner?btn('start','开始对局','gold',g.players.filter(p=>p.online).length<2):'等待房主开局'))
 }
-function solo(){Room.leave();location.hash='';joining='';playing=false;linkStatus='';Room.practice(nick,seats,rounds)}
+function solo(){Room.leave();location.hash='';joining='';playing=false;linkStatus='';Room.practice(nick===City.names[0]?City.names[chosen]:nick,seats,rounds,chosen)}
 function exit(){pop('exit','退出房间','<p>退出后本局由电脑接替。若你是房主，将尝试移交给在线好友。</p>'+row(btn('room','留下'),btn('solo','退出并返回单机','danger')))}
 function connect(host){
  let n=Room.clean($('nick').value),k=$('code').value.trim().toUpperCase();
@@ -179,6 +190,7 @@ function connect(host){
 function act(code){
  let [a,v,h]=code.split(':'),i=Number(v),n=Math.floor(Number($('qty')?.value));
  tone(590);
+ if(a==='model')return tile(i,Number(h));
  if(a==='close'){hide();if(!playing)solo();return}
  if(a==='map'||a==='minus'||a==='plus'||a==='focus'){Board.scale({map:0,plus:1.22,minus:.82,focus:2}[a]);return}
  if(a==='roll'){pending='';send('roll');return}
@@ -205,7 +217,9 @@ function act(code){
  if(a==='audio'){sound=!sound;Voice.setSound(sound);render();toast(sound?'声音已开启':'已静音');return}
  if(a==='chat')return pop('chat','快捷喊话',row(...lines.map((t,i)=>btn('say:'+i,t))));
  if(a==='say'){hide();Room.send({type:'say',i});return}
- if(a==='setup')return pop('setup','新建单人局','<p>选择席位与轮数，重开会结束当前单人局。</p>'+options()+row(btn('close','取消'),btn('new','重新开局','gold')));
+ if(a==='pick')return Room.send({type:'avatar',i});
+ if(a==='skin'){settings();chosen=i;return act('setup')}
+ if(a==='setup')return pop('setup','新建单人局',wardrobe(false)+'<p>选择角色、席位与轮数，重开会结束当前单人局。</p>'+options()+row(btn('close','取消'),btn('new','重新开局','gold')));
  if(a==='new'){if($('seats'))settings();return solo()}
  if(a==='start'){settings();Room.send({type:'start',count:seats,rounds});return}
  if(a==='next'){Room.send({type:'next',rev:g.revision});return}
@@ -223,9 +237,12 @@ document.addEventListener('click',e=>{let el=e.target.closest('button[data-a]');
 document.addEventListener('change',e=>{if(['rounds','seats'].includes(e.target.id))settings()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('panel').querySelector('.x'))act('close');if(e.code==='Space'&&!page&&!e.repeat&&my()&&g.phase==='roll'){e.preventDefault();act('roll')}});
 Voice.init((has,on)=>{mic=on;if(page==='lobby')lobby()},toast,true);
-Room.init({show,note:toast,voiceCapable:Voice.capable,signal:m=>Voice.signal(m),voiceStop:()=>Voice.stop(),network:n=>linkStatus=n,
+Room.init({show,note:toast,voiceCapable:Voice.capable,signal:m=>Voice.signal(m),voiceStop:()=>Voice.stop(),network:n=>{
+ linkStatus=n;const light=document.querySelector('.signal');
+ if(light){light.title=n;light.classList.toggle('slow',Number(n.match(/(\d+) ms/)?.[1])>400)}
+},
  busy:t=>pop('busy','正在联机','<p>'+safe(t)+'</p>'+row(btn('solo','取消并返回单机')),true),
- ready:t=>{linkStatus=t||'已连接';hide()},
+ ready:t=>{linkStatus=t||'已连接';playing=false;hide()},
  fail:(t,k)=>{playing=false;joining=k||'';pop('error','连接提示','<p>'+safe(t)+'</p>'+row(btn('solo','返回单机'),btn('room','重新连接','blue')),true)}
 });
 Room.practice(nick,4,16);if(joining)roomMenu();setInterval(()=>{if(deadline&&playing)ring()},500);
