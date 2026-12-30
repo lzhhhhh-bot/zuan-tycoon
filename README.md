@@ -26,3 +26,20 @@ Three.js 实时绘制角色和可购建筑，地形与地标由三维场景预�
 好友房使用 PeerJS 直连，连接失败时尝试公共 MQTT 中继。房主和备用房主浏览器持有完整对局，适合可信好友，不提供对房主的秘密保护或防作弊保证。语音需通过 HTTPS 授权，默认闭麦。实际联机可用性取决于网络与第三方服务。
 
 附带第三方库许可见 THREE-LICENSE.txt、PeerJS-LICENSE.txt 和 MQTT-LICENSE.md。
+## 首屏与更新
+
+首页内嵌基础样式和开局代码。预览图、头像、高清图和 3D 模型分别加载，好友联机面板打开时才加载 PeerJS。开发者工具的 Performance 面板中可查看 `tycoon-controls`（操作按钮就绪）和 `tycoon-board`（首帧绘制完成）两个标记。
+
+修改标有 `data-source` 的 JS 或 CSS 源文件后，在仓库根目录的 Node.js 交互环境运行以下代码同步首页，再验证并提交源文件和首页。运行游戏本身无需 Node.js。
+
+```js
+const fs = require('node:fs')
+const html = fs.readFileSync('index.html', 'utf8')
+const page = html.replace(/<(script|style) data-source="([\w.-]+)">[\s\S]*?<\/\1>/g,
+  (_, tag, file) => {
+    const source = fs.readFileSync(file, 'utf8').trimEnd()
+    if (source.toLowerCase().includes('</' + tag)) throw Error(file)
+    return '<' + tag + ' data-source="' + file + '">\n' + source + '\n</' + tag + '>'
+  })
+fs.writeFileSync('index.html', page)
+```

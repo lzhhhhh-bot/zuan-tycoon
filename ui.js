@@ -21,7 +21,7 @@ const tiles=City.tiles,loc=i=>{let {x,z}=tiles[i];return Math.abs(x)>8?x<0?'空�
 let g,id,mode,room,deadline,page='',notify,rollTimer,playing=false,sound=true,mic=false,ac,rolling=false,linkStatus='',seats=4,pending='',lastChat=-1;
 const self=()=>g.players.find(p=>p.id===id),turn=()=>g.players[g.turn],actor=()=>City.actor(g),my=()=>g.running&&actor()?.id===id,can=()=>my()&&['roll','land'].includes(g.phase)&&!self().out;
 function tone(...notes){
- if(!sound||!window.AudioContext)return;
+ if(!sound||!window.AudioContext||(!ac&&navigator.userActivation?.hasBeenActive===false))return;
  try{ac??=new AudioContext();ac.resume();notes.forEach((hz,j)=>{let o=ac.createOscillator(),v=ac.createGain(),t=ac.currentTime+j*.068;o.frequency.value=hz;o.type='triangle';o.connect(v);v.connect(ac.destination);v.gain.setValueAtTime(.09,t);v.gain.exponentialRampToValueAtTime(.0001,t+.22);o.start(t);o.stop(t+.23)})}catch{}
 }
 function toast(t){$('note').hidden=false;$('note').textContent=t;clearTimeout(notify);notify=setTimeout(()=>$('note').hidden=true,2400)}
@@ -73,7 +73,7 @@ function show(data,who,type,num,end){
    rollTimer=setTimeout(()=>{rolling=false;Dice.stop();render();if(my()&&!page)decision()},timing.total)
   }else if(g.phase==='result')rank();
   else if(g.phase==='lobby')lobby();
-  else if(my()){tone(620,850);decision()}
+  else if(my()){if(ac)tone(620,850);decision()}
  }else if(page==='lobby'||page==='busy'&&g.phase==='lobby')lobby();
  else if(page==='busy')hide();
  render()
@@ -158,7 +158,17 @@ function rank(){
  row(result?(mode==='practice'?btn('new','再来一局','gold'):mode==='host'?btn('next','返回大厅','gold'):'等待房主开新局'):btn('close','返回'),result?btn('room','好友房间'):''))
 }
 function historyPanel(){pop('history','城市快讯',g.log.map(a=>'<p>'+safe(a.text)+'</p>').join(''))}
-function help(){pop('help','祖安大富翁','<p>每人 6,500 金。不限轮数。付不起时自动卖股、折价卖地，仍不足就破产。最后一位未破产的玩家获胜。</p><p>每过 5 轮，物价指数增加 10 个百分点，地价、扩建、租金和各类消费随之上涨。每轮津贴 380 金，生活费从 0 起每 5 轮增加 200 金，超出津贴的部分从现金扣除。经过起点另得 1,300。</p><p>掷骰前可用卡牌、交易股票或发起谈判。路口按编号选路线，抵达后买地、扩建或高价强购。同业连锁可提高租金，带星号的大型产业扩建更赚钱。</p><p>拖动地图查看街区，滚轮或双指缩放。右侧地图键查看全图，准星键跟随当前玩家，点任一格查看规则。</p>'+row(btn('rank','排行'),btn('history','快讯'),btn('room','好友房','blue'))+row(mode==='practice'?btn('setup','新建单人局'):btn('exit','退出房间','danger'),btn('close','继续','blue')))}
+function speeds(){
+ const nav=performance.getEntriesByType('navigation')[0];
+ const at=key=>performance.getEntriesByName('tycoon-'+key,'mark')[0]?.startTime;
+ const time=(label,ms,empty='—')=>'<p class="spread"><span>'+label+'</span><b>'+(Number.isFinite(ms)?(Math.max(0,ms)/1000).toFixed(2)+' 秒':empty)+'</b></p>';
+ const first=Math.max(at('controls'),at('board'));
+ const details=nav?time('发出首页请求前',nav.requestStart)+time('等待首页首字节',nav.responseStart-nav.requestStart)+time('收到首字节至棋盘可用',first-nav.responseStart):'';
+ pop('speeds','加载耗时',stat('棋盘可用　'+(first/1000).toFixed(2)+' 秒')+details+
+  '<h3>从打开页面算起</h3>'+time('地图背景',at('art'),'简化棋盘')+time('3D 棋子',at('model'),'头像棋子')+time('高清地图',at('hd'),'未显示')+
+  '<p>各项可同时加载。只统计本次页面，数据不上传。</p>'+row(btn('help','返回帮助'),btn('speeds','刷新','blue')))
+}
+function help(){pop('help','祖安大富翁','<p>每人 6,500 金。不限轮数。付不起时自动卖股、折价卖地，仍不足就破产。最后一位未破产的玩家获胜。</p><p>每过 5 轮，物价指数增加 10 个百分点，地价、扩建、租金和各类消费随之上涨。每轮津贴 380 金，生活费从 0 起每 5 轮增加 200 金，超出津贴的部分从现金扣除。经过起点另得 1,300。</p><p>掷骰前可用卡牌、交易股票或发起谈判。路口按编号选路线，抵达后买地、扩建或高价强购。同业连锁可提高租金，带星号的大型产业扩建更赚钱。</p><p>拖动地图查看街区，滚轮或双指缩放。右侧地图键查看全图，准星键跟随当前玩家，点任一格查看规则。</p>'+row(btn('rank','排行'),btn('history','快讯'),btn('room','好友房','blue'))+row(btn('speeds','加载耗时'))+row(mode==='practice'?btn('setup','新建单人局'):btn('exit','退出房间','danger'),btn('close','继续','blue')))}
 function options(){
  return '<div class="row"><select id="seats" aria-label="席位">'+[4,5,6,7,8,9,10].map(n=>'<option value="'+n+'" '+(n===seats?'selected':'')+'>'+n+' 人桌</option>').join('')+'</select><span>破产淘汰制</span></div>'
 }
@@ -174,6 +184,7 @@ function wardrobe(lobbyMode){
 let nick=City.names[0],joining=location.hash.slice(1).toUpperCase();
 if(!/^[A-Z2-9]{6}$/.test(joining))joining='';
 function roomMenu(){
+ Room.prepareDirect();
  if(mode!=='practice'&&playing)return lobby();
  pop('room','好友联机','<p>4～10 人桌，两位真人即可开局，空位由电脑补足。联机适合可信好友，使用公开中继和浏览器直连。进入房间会结束当前单机局。</p><label>你的昵称</label><input id="nick" maxlength="10" value="'+safe(joining&&nick===City.names[0]?'玩家'+(10+City.rand(90)):nick)+'"><label>好友房间号</label><input id="code" maxlength="6" placeholder="六位房间号" value="'+safe(joining)+'">'+row(btn('host','创建房间'),btn('join','加入好友','blue'))+row(btn('close','返回单人局')))
 }
@@ -234,7 +245,7 @@ function act(code){
  let url=location.href.split('#')[0]+'#'+room;
  if(navigator.clipboard)navigator.clipboard.writeText(url).then(()=>toast('已复制邀请链接'),()=>toast('房间号 '+room));else toast('房间号 '+room);return
  }
- const fn={trade,stock:stocks,estate:()=>profile(g.players.indexOf(self())),land,history:historyPanel,help,rank,room:roomMenu,exit,solo,shop:()=>cards(true),cards:()=>{pending='';cards()}};
+ const fn={speeds,trade,stock:stocks,estate:()=>profile(g.players.indexOf(self())),land,history:historyPanel,help,rank,room:roomMenu,exit,solo,shop:()=>cards(true),cards:()=>{pending='';cards()}};
  fn[a]?.()
 }
 document.addEventListener('click',e=>{let el=e.target.closest('button[data-a]');if(el&&!el.disabled)act(el.dataset.a);else if(e.target===$('cover')&&$('panel').querySelector('.x'))act('close')});
@@ -249,4 +260,4 @@ Room.init({show,note:toast,voiceCapable:Voice.capable,signal:m=>Voice.signal(m),
  ready:t=>{linkStatus=t||'已连接';playing=false;hide()},
  fail:(t,k)=>{playing=false;joining=k||'';pop('error','连接提示','<p>'+safe(t)+'</p>'+row(btn('solo','返回单机'),btn('room','重新连接','blue')),true)}
 });
-Room.practice(nick,4);if(joining)roomMenu();setInterval(()=>{if(deadline&&playing)ring()},500);
+Room.practice(nick,4);performance.mark('tycoon-controls');if(joining)roomMenu();setInterval(()=>{if(deadline&&playing)ring()},500);

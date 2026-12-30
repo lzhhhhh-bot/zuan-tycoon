@@ -9,13 +9,13 @@ base.decoding='async';base.fetchPriority='low';
 
 faces.src='people.webp?v=bay2';
 // Keep all large assets out of the first interactive frame.
-let upgrading=false;
+let upgrading=false,firstFrame=true,firstArt=true,firstHD=true,firstModel=true;
 function upgrade(){
  for(const src of ['three.min.js','architecture.js?v=bay4','models.js?v=bay4']){
   const js=document.createElement('script');js.async=false;js.src=src;document.head.appendChild(js)
  }
  base.src='island.webp';
- base.decode().then(()=>{surface=base}).catch(()=>{if(base.naturalWidth)surface=base})
+ base.decode().then(()=>{surface=base}).catch(()=>{if(base.complete&&base.naturalWidth)surface=base})
 }
 const coords=tiles.map(t=>[(t.x-t.z)*Math.SQRT1_2,(t.x+t.z)*Math.SQRT1_2*.625-.16]);
 let tokens=[],parcels=[],yaw=0,signs=[];
@@ -188,7 +188,13 @@ function render(now){
   let a=((i*337.7+t*5)%W),b=(i*97.1%H);
   round(a,b,9+Math.sin(t+i)*6,2,1,'#ecffff50');
  }
- if(surface)c.drawImage(surface,cx-(20+x)*u,cy-(13+y)*u,u*40,u*26);
+ if(surface){
+  // Clip in source space before resampling the 5120 x 3328 image.
+  const left=cx-(20+x)*u,top=cy-(13+y)*u;
+  const a=Math.max(0,left),b=Math.max(0,top),w=Math.min(W,left+40*u)-a,h=Math.min(H,top+26*u)-b;
+  const sx=surface.naturalWidth/(40*u),sy=surface.naturalHeight/(26*u);
+  if(w>0&&h>0)c.drawImage(surface,(a-left)*sx,(b-top)*sy,w*sx,h*sy,a,b,w,h)
+ }
  else tiles.forEach(roadBed);
  if(fast.isConnected&&(surface||fast.complete))fast.remove();
  tokens=[];parcels=[];signs=[];tiles.forEach(tile);
@@ -219,7 +225,11 @@ function render(now){
   token(p,i,X,Y,i===game.turn,t,ids.length)
  })
  }
- Models?.draw(t,tokens,parcels)
+ Models?.draw(t,tokens,parcels);
+ if(firstArt&&surface){firstArt=false;performance.mark('tycoon-art')}
+ if(firstHD&&surface===base){firstHD=false;performance.mark('tycoon-hd')}
+ if(firstModel&&Models&&tokens.length){firstModel=false;performance.mark('tycoon-model')}
+ if(firstFrame){firstFrame=false;performance.mark("tycoon-board")}
 }
 const pointers=new Map();
 function gesture(){

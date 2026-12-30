@@ -725,9 +725,29 @@ const Room = (() => {
     }
     if(!code||rejoining)bridge();
     else setTimeout(bridge,350);
-    if(takeover)signaling=setTimeout(direct,850);
-    else direct();
+    const tryDirect=()=>{
+      if(e!==epoch)return;
+      if(takeover)signaling=setTimeout(direct,850);
+      else direct()
+    };
+    if(window.Peer)tryDirect();
+    else prepareDirect().then(tryDirect);
+  }
+  // PeerJS probes WebRTC synchronously at evaluation. Load it only for a room.
+  let peerScript;
+  function prepareDirect(){
+    if(window.Peer||!window.RTCPeerConnection)return Promise.resolve();
+    if(!peerScript){
+      peerScript=new Promise(done=>{
+        const script=document.createElement('script');
+        script.src='peerjs.min.js';
+        script.onload=()=>done();
+        script.onerror=()=>{peerScript=null;script.remove();done()};
+        document.head.appendChild(script)
+      })
+    }
+    return peerScript
   }
   function successor(){return staged?.packet.state.players.find(p=>p.id===staged.packet.next)?.name}
-  return {init:h=>hooks=h,practice,send,connect,watch:(name,code)=>connect(name,code,false,null,true),clean,stop,leave,successor,network};
+  return {init:h=>hooks=h,prepareDirect,practice,send,connect,watch:(name,code)=>connect(name,code,false,null,true),clean,stop,leave,successor,network};
 })();
