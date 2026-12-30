@@ -1,7 +1,7 @@
 'use strict';
 // Optional, independent paths when WebRTC or the signaling service is unavailable.
 const Relay=(()=>{
-  const servers=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://test.mosquitto.org:8081/mqtt'];
+  const servers=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt'];
   const utf8=new TextEncoder(), decode=new TextDecoder();
   const hex=bytes=>Array.from(bytes,x=>x.toString(16).padStart(2,'0')).join('');
   const random=n=>crypto.getRandomValues(new Uint8Array(n));
